@@ -10,7 +10,7 @@ use grammers_session::updates::UpdatesLike;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
-use tracing::{error, warn};
+use tracing::{debug, error, warn};
 
 use crate::bot::callbacks::handle_callback_query;
 use crate::bot::client::TelegramClients;
@@ -289,6 +289,10 @@ async fn process_message_update(
     )
     .await
     {
-        warn!(chat_id, cmd = %cmd.name, error = %err, "Command handler returned error");
+        if matches!(err, AppError::InvalidInput(_)) {
+            debug!(chat_id, cmd = %cmd.name, error = %err, "Command rejected: invalid input");
+        } else {
+            warn!(chat_id, cmd = %cmd.name, error = %err, "Command handler returned error");
+        }
     }
 }

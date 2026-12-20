@@ -129,8 +129,11 @@ impl ChatResponder for TelegramClients {
         Box::pin(async move {
             let peer = self.resolve_peer_ref(chat_id).await?;
             let msg = build_input_message(text, None, buttons);
-            self.bot.edit_message(peer, message_id, msg).await?;
-            Ok(())
+            match self.bot.edit_message(peer, message_id, msg).await {
+                Ok(_) => Ok(()),
+                Err(InvocationError::Rpc(ref rpc)) if rpc.is("MESSAGE_NOT_MODIFIED") => Ok(()),
+                Err(err) => Err(err.into()),
+            }
         })
     }
 

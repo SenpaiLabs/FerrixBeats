@@ -150,7 +150,6 @@ async fn try_send_source(
         }
         MediaSource::Url(url) => {
             let Some(bytes) = fetch_media_source_bytes(http, source).await else {
-                warn!(url = %url, "Failed to download remote image; falling back");
                 return false;
             };
             let Some((ext, normalized)) = normalize_telegram_photo(bytes) else {

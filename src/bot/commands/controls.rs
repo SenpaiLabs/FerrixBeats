@@ -97,7 +97,7 @@ pub async fn handle_seek(cmd: CommandArgs<'_>) -> AppResult<()> {
     require_caller(&cmd, PermissionLevel::AdminOrAuth).await?;
 
     let secs: u64 = cmd.args.trim().parse().map_err(|_| {
-        AppError::Media("Usage: /seek <seconds> or /seekback <seconds>".to_string())
+        AppError::InvalidInput("Usage: /seek <seconds> or /seekback <seconds>".to_string())
     })?;
     let forward = cmd.name != "seekback";
     let p = cmd.state.require_player(cmd.caller.chat_id).await?;
@@ -125,7 +125,7 @@ pub async fn handle_loop(cmd: CommandArgs<'_>) -> AppResult<()> {
         0
     } else {
         arg.parse()
-            .map_err(|_| AppError::Media("Usage: /loop <count|off>".to_string()))?
+            .map_err(|_| AppError::InvalidInput("Usage: /loop <count|off>".to_string()))?
     };
 
     let player = cmd.state.require_player(cmd.caller.chat_id).await?;
@@ -149,7 +149,11 @@ pub async fn handle_autoplay(cmd: CommandArgs<'_>) -> AppResult<()> {
         "" => !current.autoplay,
         "on" | "enable" | "true" | "1" => true,
         "off" | "disable" | "false" | "0" => false,
-        _ => return Err(AppError::Media("Usage: /autoplay [on|off]".to_string())),
+        _ => {
+            return Err(AppError::InvalidInput(
+                "Usage: /autoplay [on|off]".to_string(),
+            ))
+        }
     };
 
     cmd.state

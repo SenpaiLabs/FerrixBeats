@@ -41,6 +41,9 @@ pub enum AppError {
     #[error("telegram RPC error: {0}")]
     TelegramRpc(#[from] grammers_mtsender::RpcError),
 
+    #[error("{0}")]
+    InvalidInput(String),
+
     #[error("media error: {0}")]
     Media(String),
 
@@ -123,6 +126,7 @@ impl AppError {
                 code => format!("Telegram rejected the request ({code})."),
             },
             Self::Telegram(_) => "A Telegram connection/API call failed.".to_string(),
+            Self::InvalidInput(msg) => msg.clone(),
             Self::Media(msg) => format!("Media error: {msg}"),
             Self::Ffi(msg) => format!("Voice call error: {msg}"),
             Self::Locale(msg) => format!("Locale error: {msg}"),

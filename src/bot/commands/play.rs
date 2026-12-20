@@ -41,7 +41,7 @@ pub async fn handle(mut cmd: CommandArgs<'_>) -> AppResult<()> {
     }
     let query = cmd.args.trim();
     if query.is_empty() {
-        return Err(AppError::Media(
+        return Err(AppError::InvalidInput(
             "Provide a song name, link, or reply to an audio message.".to_string(),
         ));
     }

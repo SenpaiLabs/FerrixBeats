@@ -14,9 +14,7 @@ use crate::error::{AppError, AppResult};
 use crate::media::cookies::{refresh_cookies, COOKIES_FILE};
 use crate::models::{BlacklistTargetKind, BroadcastTargetKind};
 
-use super::{
-    join_or_none, parse_numeric_user_id, reply_user_id_change, require_caller, CommandArgs,
-};
+use super::{join_or_none, reply_user_id_change, require_caller, CommandArgs};
 
 /// Shared add/remove/list handler for `auth` (chat-scoped) and `sudo` (global).
 async fn handle_user_list_cmd(
@@ -40,7 +38,9 @@ async fn handle_user_list_cmd(
         return cmd.reply(keys.0, &[("items", &items)]).await;
     }
     if cmd.name == add_cmd || cmd.name == remove_cmd {
-        let user_id = parse_numeric_user_id(cmd.args)?;
+        let user_id: i64 = cmd.args.trim().parse().map_err(|_| {
+            AppError::InvalidInput(format!("Usage: /{} <numeric_user_id>", cmd.name))
+        })?;
         let key = match (chat_scoped, cmd.name == add_cmd) {
             (true, true) => {
                 cmd.state.repo.add_auth_user(chat_id, user_id).await?;
@@ -96,7 +96,7 @@ pub async fn handle_sudo(cmd: CommandArgs<'_>) -> AppResult<()> {
 pub async fn handle_blacklist(cmd: CommandArgs<'_>) -> AppResult<()> {
     require_caller(&cmd, PermissionLevel::Sudo).await?;
 
-    let (kind, target_id) = parse_blacklist_target(cmd.args)?;
+    let (kind, target_id) = parse_blacklist_target(cmd.name, cmd.args)?;
     let key = if cmd.name == "blacklist" {
         cmd.state.repo.add_blacklist(kind, target_id).await?;
         "blacklist_added"
@@ -114,7 +114,8 @@ pub async fn handle_blacklist(cmd: CommandArgs<'_>) -> AppResult<()> {
         .await
 }
 
-fn parse_blacklist_target(args: &str) -> AppResult<(BlacklistTargetKind, i64)> {
+fn parse_blacklist_target(cmd_name: &str, args: &str) -> AppResult<(BlacklistTargetKind, i64)> {
+    let usage = || AppError::InvalidInput(format!("Usage: /{cmd_name} [user|chat] <id>"));
     let tokens: Vec<&str> = args.split_whitespace().collect();
     let (explicit_kind, id_str) = match tokens.as_slice() {
         [id_str] => (None, *id_str),
@@ -122,21 +123,13 @@ fn parse_blacklist_target(args: &str) -> AppResult<(BlacklistTargetKind, i64)> {
             let kind = match kind_str.to_ascii_lowercase().as_str() {
                 "user" | "u" => BlacklistTargetKind::User,
                 "chat" | "group" | "c" => BlacklistTargetKind::Chat,
-                _ => {
-                    return Err(AppError::Media(
-                        "Usage: /blacklist [user|chat] <id>".to_string(),
-                    ))
-                }
+                _ => return Err(usage()),
             };
             (Some(kind), *id_str)
         }
-        _ => {
-            return Err(AppError::Media(
-                "Usage: /blacklist [user|chat] <id>".to_string(),
-            ))
-        }
+        _ => return Err(usage()),
     };
-    let id = parse_numeric_user_id(id_str)?;
+    let id: i64 = id_str.trim().parse().map_err(|_| usage())?;
     let kind = explicit_kind.unwrap_or(if id < 0 {
         BlacklistTargetKind::Chat
     } else {
@@ -178,7 +171,7 @@ enum DeliveryOutcome {
 fn parse_broadcast_args(args: &str) -> AppResult<(BroadcastMode, &str)> {
     let trimmed = args.trim();
     if trimmed.is_empty() {
-        return Err(AppError::Media(
+        return Err(AppError::InvalidInput(
             "Usage: /broadcast [both|groups|users] <message>".to_string(),
         ));
     }

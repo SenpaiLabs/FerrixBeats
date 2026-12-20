@@ -34,7 +34,7 @@ pub async fn handle(cmd: CommandArgs<'_>) -> AppResult<()> {
         "save" => save_to_playlist(&cmd, name, query).await,
         "play" => play_saved_playlist(&cmd, name).await,
         "delete" | "del" => delete_saved_playlist(&cmd, name).await,
-        _ => Err(AppError::Media(
+        _ => Err(AppError::InvalidInput(
             "Usage: /playlist <list|save <name> [song]|play <name>|delete <name>>".to_string(),
         )),
     }
@@ -52,7 +52,7 @@ async fn list_user_playlists(cmd: &CommandArgs<'_>) -> AppResult<()> {
 
 async fn save_to_playlist(cmd: &CommandArgs<'_>, name: &str, query: &str) -> AppResult<()> {
     if name.is_empty() {
-        return Err(AppError::Media(
+        return Err(AppError::InvalidInput(
             "Usage: /playlist save <name> [song_or_url]".to_string(),
         ));
     }
@@ -128,7 +128,9 @@ async fn resolve_playlist_track(cmd: &CommandArgs<'_>, query: &str) -> AppResult
 
 async fn play_saved_playlist(cmd: &CommandArgs<'_>, name: &str) -> AppResult<()> {
     if name.is_empty() {
-        return Err(AppError::Media("Usage: /playlist play <name>".to_string()));
+        return Err(AppError::InvalidInput(
+            "Usage: /playlist play <name>".to_string(),
+        ));
     }
     let Some(playlist) = cmd
         .state
@@ -312,7 +314,7 @@ async fn remaining_queue_slots(cmd: &CommandArgs<'_>) -> usize {
 
 async fn delete_saved_playlist(cmd: &CommandArgs<'_>, name: &str) -> AppResult<()> {
     if name.is_empty() {
-        return Err(AppError::Media(
+        return Err(AppError::InvalidInput(
             "Usage: /playlist delete <name>".to_string(),
         ));
     }
