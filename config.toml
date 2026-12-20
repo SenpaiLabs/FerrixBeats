@@ -1,0 +1,43 @@
+# Ferrix Beats live configuration
+
+# Maximum allowed track duration in seconds (default: 3600 = 1 hour)
+duration_limit_secs = 3600
+
+# Maximum songs waiting in one chat queue
+queue_limit = 50
+
+# Maximum songs in one saved playlist (21st song is refused)
+playlist_limit = 20
+
+# Assistant auto-leave after playback finishes and chat stays idle
+auto_leave = true
+auto_leave_after_secs = 3600
+
+# End the stream automatically when no user remains in the voice chat
+auto_end = true
+
+# Enable /vplay video streaming
+video_play = true
+
+# Generate PNG thumbnails for Now Playing messages
+thumbnail_gen = true
+
+# Default chat language code (matches locales/<lang>.json)
+default_lang = "en"
+
+# Directory for temporary downloaded media (cleaned at startup)
+downloads_dir = "downloads"
+
+# Debug /eval command (owner only, disabled by default for security)
+enable_eval = false
+
+[ui]
+# Optional links shown on /start and /help keyboards (overridable via .env; leave empty to hide)
+support_channel = "https://t.me/FerrixBeats"
+support_chat = "https://t.me/FerrixBeatsSupport"
+source_code = ""
+
+# Image paths or HTTP(S) URLs for /start, /ping, and fallback thumbnails (overridable via .env)
+start_image = "https://ibb.co/xSqBcxqJ"
+ping_image = "https://ibb.co/YF65SKf4"
+default_thumb = "https://te.legra.ph/file/3e40a408286d4eda24191.jpg"

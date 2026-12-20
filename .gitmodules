@@ -1,0 +1,3 @@
+[submodule "cpp/ntgcalls"]
+	path = cpp/ntgcalls
+	url = https://github.com/pytgcalls/ntgcalls.git

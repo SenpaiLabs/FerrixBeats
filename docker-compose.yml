@@ -1,0 +1,10 @@
+services:
+  ferrix-beats:
+    build: .
+    container_name: ferrix-beats
+    env_file:
+      - .env
+    volumes:
+      - ./downloads:/app/downloads
+      - ./config.toml:/app/config.toml:ro
+    restart: on-failure
