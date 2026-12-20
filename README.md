@@ -11,7 +11,7 @@ Ferrix Beats (Telegram: FerrixBeatBot) is a fast, low memory Telegram voice chat
    ```
 2. **Fill `.env`**:
    ```sh
-   cp .env.example .env
+   cp .env.sample .env
    ```
    Open `.env` and fill in the required keys (each line explains where to get it; run `docker compose run --rm -it ferrix-beats ferrix-beats --gen-session` or `cargo run --locked -- --gen-session` to create `SESSION_1`).
 3. **Run one command**:
@@ -42,7 +42,7 @@ The voice call work is done by the `ntgcalls` C++ library (`v3.0.7`), called fro
 
 ## Configuration
 
-Copy `.env.example` to `.env` and fill it in. Never share or commit `.env`.
+Copy `.env.sample` to `.env` and fill it in. Never share or commit `.env`.
 
 | Variable | Meaning |
 |----------|---------|
@@ -78,14 +78,17 @@ Non-secret behavior and UI settings live in `config.toml` (all keys have default
 
 ## Other Installation Methods
 
-### Quick host setup scripts (`setup.sh` / `setup.ps1`)
+### Build from source (Linux, macOS, Windows)
 
-If you prefer running directly on a host with Rust (`>= 1.88`), CMake, and Clang/`libclang`:
+With Rust (`>= 1.88`), CMake, and Clang/`libclang`:
 
-- **Linux / macOS**: `chmod +x setup.sh && ./setup.sh`
-- **Windows (PowerShell)**: `.\setup.ps1`
+```sh
+cp .env.sample .env
+cargo run --release --locked -- --check
+cargo run --release --locked
+```
 
-Both scripts check tools, initialize `.env` if missing, build `--release --locked`, reuse `scripts/fetch-binaries.sh` (Linux) or `src/media/binaries.rs` runtime downloads (macOS/Windows), run `--check`, and start the bot.
+Missing `yt-dlp` and `ffmpeg` binaries are downloaded into `./bin` automatically (or on Linux, install pinned versions to `/usr/local/bin` via `sudo ./install.sh /usr/local/bin` and set `YTDLP_PATH` / `FFMPEG_PATH` in `.env`).
 
 ### Prebuilt GitHub Releases & GHCR Images
 
@@ -99,7 +102,7 @@ cargo build --release --locked
 ./target/release/ferrix-beats --check
 ```
 
-Copy `target/release/ferrix-beats`, `config.toml`, `.env`, and `locales/` into `/opt/ferrix-beats`, install binaries via `sudo ./scripts/fetch-binaries.sh /usr/local/bin`, set `YTDLP_PATH=/usr/local/bin/yt-dlp` and `FFMPEG_PATH=/usr/local/bin/ffmpeg` in `.env`, and run with `systemd` (`ExecStart=/opt/ferrix-beats/ferrix-beats`, `WorkingDirectory=/opt/ferrix-beats`, `EnvironmentFile=/opt/ferrix-beats/.env`).
+Copy `target/release/ferrix-beats`, `config.toml`, `.env`, and `locales/` into `/opt/ferrix-beats`, install binaries via `sudo ./install.sh /usr/local/bin`, set `YTDLP_PATH=/usr/local/bin/yt-dlp` and `FFMPEG_PATH=/usr/local/bin/ffmpeg` in `.env`, and run with `systemd` (`ExecStart=/opt/ferrix-beats/ferrix-beats`, `WorkingDirectory=/opt/ferrix-beats`, `EnvironmentFile=/opt/ferrix-beats/.env`).
 
 ### Direct run / `tmux` (Linux, macOS, Windows)
 
@@ -107,7 +110,7 @@ Keep `config.toml`, `locales/`, and `.env` in the working directory, run `ferrix
 
 ### Container PaaS (Heroku, Railway, Render, Fly.io, Koyeb)
 
-Deploy using the included `Dockerfile` as a **Worker / Background Service** (not an HTTP web service, because Ferrix Beats makes outbound MTProto/MongoDB connections and does not bind `$PORT`). Add all `.env.example` variables in your platform dashboard.
+Deploy using the included `Dockerfile` as a **Worker / Background Service** (not an HTTP web service, because Ferrix Beats makes outbound MTProto/MongoDB connections and does not bind `$PORT`). Add all `.env.sample` variables in your platform dashboard.
 
 ## Usage & Commands
 

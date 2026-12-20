@@ -67,7 +67,7 @@ jobs:
         run: |
           mkdir -p dist
           cp "target/release/${{ matrix.bin }}" dist/
-          cp config.toml .env.example LICENSE README.md dist/
+          cp config.toml .env.sample LICENSE README.md dist/
           cp -r locales dist/
           if [ "${{ matrix.ext }}" = "zip" ]; then
             (cd dist && 7z a "../ferrix-beats-${{ matrix.target }}.zip" .)
