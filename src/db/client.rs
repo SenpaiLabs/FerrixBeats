@@ -12,7 +12,6 @@ use crate::models::{
     AuthUser, BlacklistEntry, ChatSettings, KnownTarget, Playlist, SongCache, SudoUser,
 };
 
-/// Collection names used in the main database and song cache database.
 pub mod collections {
     pub const CHATS: &str = "chats";
     pub const AUTH_USERS: &str = "auth_users";
@@ -23,16 +22,13 @@ pub mod collections {
     pub const SONG_CACHE: &str = "song_cache";
 }
 
-/// Active connections to the primary MongoDB database and song cache database.
+/// Active MongoDB handles for bot state and song cache.
 #[derive(Clone, Debug)]
 pub struct MongoConnections {
-    /// Main database holding chat settings, permissions, playlists, blacklist, and broadcast targets.
     pub main_db: Database,
-    /// Dedicated database holding the cached song metadata index.
     pub song_db: Database,
 }
 
-/// Named index definition used to create and verify MongoDB indexes.
 #[derive(Debug, Clone)]
 pub struct IndexSpec {
     pub collection: &'static str,
@@ -41,7 +37,7 @@ pub struct IndexSpec {
 }
 
 impl MongoConnections {
-    /// Connect to both MongoDB clusters/databases, ping them, and ensure indexes exist.
+    /// Connect to both databases, ping them, and ensure required indexes exist.
     pub async fn connect(mongo_url: &str, song_mongo_url: &str) -> AppResult<Self> {
         let main_db = connect_database(mongo_url, "ferrix_beats").await?;
         let song_db = connect_database(song_mongo_url, "ferrix_beats_songs").await?;
@@ -103,7 +99,6 @@ async fn create_collection_index(db: &Database, spec: IndexSpec) -> AppResult<()
     Ok(())
 }
 
-/// Return index specifications for the main database.
 pub fn main_index_specs() -> Vec<IndexSpec> {
     vec![
         IndexSpec {
@@ -149,7 +144,6 @@ pub fn main_index_specs() -> Vec<IndexSpec> {
     ]
 }
 
-/// Return index specifications for the song cache database.
 pub fn song_index_specs() -> Vec<IndexSpec> {
     vec![IndexSpec {
         collection: collections::SONG_CACHE,

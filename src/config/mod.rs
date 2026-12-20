@@ -20,7 +20,7 @@ pub enum MediaSource {
 }
 
 impl MediaSource {
-    /// Return the underlying local path when this source points to disk.
+    /// Local path if this source points to disk.
     pub fn local_path(&self) -> Option<&Path> {
         match self {
             Self::Local(p) => Some(p.as_path()),
@@ -29,24 +29,19 @@ impl MediaSource {
     }
 }
 
-/// UI links and optional image paths/URLs configured under `[ui]` or `.env`.
+/// UI links and media sources loaded from `[ui]` or `.env`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct UiConfig {
-    /// Optional support channel link or `@username` (`SUPPORT_CHANNEL`).
     pub support_channel: String,
-    /// Optional support group link or `@username` (`SUPPORT_CHAT`).
     pub support_chat: String,
-    /// Optional repository URL for the Source Code button (hidden when empty).
+    /// Hidden when empty.
     pub source_code: String,
-    /// Optional `/start` banner image (`START_IMG_URL` / `ui.start_image`).
     pub start_image: Option<MediaSource>,
-    /// Optional `/ping` banner image (`PING_IMG_URL` / `ui.ping_image`).
     pub ping_image: Option<MediaSource>,
-    /// Optional fallback thumbnail image (`DEFAULT_THUMB_URL` / `ui.default_thumb`).
     pub default_thumb: Option<MediaSource>,
 }
 
-/// Non-secret diagnostic item returned by config validation for startup `--check`.
+/// Non-secret diagnostic item emitted during `--check`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConfigIssue {
     pub key: String,
@@ -54,7 +49,7 @@ pub struct ConfigIssue {
     pub fix_hint: String,
 }
 
-/// Validated runtime configuration loaded once at startup from `.env` and `config.toml`.
+/// Validated startup configuration loaded from `.env` and `config.toml`.
 #[derive(Clone)]
 pub struct Config {
     pub api_id: i32,
@@ -84,7 +79,7 @@ pub struct Config {
     pub ui: UiConfig,
 }
 
-// Redact credentials and URIs so Debug formatting cannot leak secrets to logs.
+// Redact credentials and URIs so Debug logs cannot leak secrets.
 impl fmt::Debug for Config {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Config")
@@ -148,7 +143,7 @@ impl Config {
         }
     }
 
-    /// Validate all env and TOML keys at once without failing fast, returning warnings and issues.
+    /// Validate all keys without failing fast, returning warnings and issues.
     pub fn diagnose_sources<F>(
         get_env: F,
         raw_toml: &str,

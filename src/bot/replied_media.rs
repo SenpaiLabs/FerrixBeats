@@ -15,10 +15,10 @@ use crate::error::{AppError, AppResult};
 use crate::media::files::next_unique_suffix;
 use crate::state::AppState;
 
-/// Maximum allowed Telegram replied media attachment size (100 MiB).
+/// Max Telegram replied media attachment size (100 MiB).
 pub const MAX_REPLIED_MEDIA_BYTES: usize = 100 * 1024 * 1024;
 
-/// Metadata for a replied Telegram media document whose download is deferred until checks pass.
+/// Replied Telegram media descriptor; download is deferred until checks pass.
 #[derive(Debug, Clone)]
 pub struct PendingRepliedDoc {
     message: ClientMessage,
@@ -32,14 +32,14 @@ pub struct PendingRepliedDoc {
     pub is_video: bool,
 }
 
-/// Attached audio/video input for `/play` or `/vplay` (either ready local `Track` in tests or deferred Telegram doc).
+/// Audio/video input for `/play` or `/vplay` (local `Track` or deferred Telegram doc).
 #[derive(Debug, Clone)]
 pub enum RepliedMedia {
     Ready(Track),
     Pending(Box<PendingRepliedDoc>),
 }
 
-/// Inspect a replied Telegram audio/video message without downloading media yet.
+/// Inspect a replied audio/video message without downloading media yet.
 pub(super) async fn prepare_replied_media(
     state: &AppState,
     caller: &CallerContext,

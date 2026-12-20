@@ -13,7 +13,7 @@ use crate::media::files::{next_unique_suffix, safe_file_stem, TempFileGuard};
 use crate::media::ytdlp;
 use crate::models::SongCache;
 
-/// Resolve a local media file using the optional MongoDB song cache + Telegram storage channel before `yt-dlp`.
+/// Resolve local media via MongoDB song cache + Telegram storage channel before `yt-dlp`.
 #[allow(clippy::too_many_arguments)]
 pub async fn resolve_or_cache_media(
     repo: &dyn BotRepo,

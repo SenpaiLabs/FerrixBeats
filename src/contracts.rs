@@ -18,7 +18,7 @@ use crate::ui::InlineBtn;
 /// Heap-allocated future alias for object-safe async traits.
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
-/// Repository boundary; all database queries live exclusively in the `db` module.
+/// Database boundary; MongoDB queries live solely in `src/db/`.
 pub trait BotRepo: Send + Sync {
     fn get_chat_settings<'a>(
         &'a self,
@@ -100,7 +100,6 @@ pub trait BotRepo: Send + Sync {
     fn remove_known_target(&self, target_id: i64) -> BoxFuture<'_, AppResult<bool>>;
 }
 
-/// Fully resolved media track placed in a chat queue or active playback session.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Track {
     pub video_id: String,
@@ -114,7 +113,7 @@ pub struct Track {
     pub is_video: bool,
 }
 
-/// Metadata candidate returned by `yt-dlp` before downloading the media file.
+/// Metadata returned by `yt-dlp` prior to downloading.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TrackCandidate {
     pub video_id: String,
@@ -124,7 +123,6 @@ pub struct TrackCandidate {
     pub webpage_url: String,
 }
 
-/// Read-only snapshot of a chat player for `/queue` and `/activevc`.
 #[derive(Debug, Clone, Default)]
 pub struct PlayerSnapshot {
     pub current: Option<Track>,
@@ -134,9 +132,8 @@ pub struct PlayerSnapshot {
     pub queued: Vec<Track>,
 }
 
-/// Telegram storage channel interface used by the song cache pipeline.
+/// Telegram storage channel interface for the song cache.
 pub trait StorageChannel: Send + Sync {
-    /// Download a previously cached media message from `storage_id` into `dest`.
     fn download_cached_message<'a>(
         &'a self,
         storage_id: i64,
@@ -144,7 +141,7 @@ pub trait StorageChannel: Send + Sync {
         dest: &'a Path,
     ) -> BoxFuture<'a, AppResult<()>>;
 
-    /// Upload a freshly downloaded media file to `storage_id`, returning `(message_id, file_id)`.
+    /// Upload a media file to `storage_id`, returning `(message_id, file_id)`.
     fn upload_cached_file<'a>(
         &'a self,
         storage_id: i64,
@@ -158,19 +155,18 @@ pub trait StorageChannel: Send + Sync {
 /// Events emitted by the call backend (e.g. WebRTC connection failure).
 #[derive(Debug, Clone)]
 pub enum CallEvent {
-    /// Underlying connection transitioned to closed/failed/timeout (`state >= 2`).
+    /// Connection closed, failed, or timed out (`state >= 2`).
     ConnectionClosed { chat_id: i64, state: i32 },
 }
 
-/// Safe voice call backend interface implemented by real `ntgcalls` FFI and `FakeCallBackend`.
+/// Voice call backend implemented by `ntgcalls` FFI and test fakes.
 pub trait CallBackend: Send + Sync {
-    /// Join or update stream sources for `chat_id`.
     fn join_call(&self, chat_id: i64, has_video: bool) -> BoxFuture<'_, AppResult<()>>;
 
-    /// Send one chunk of raw 48 kHz stereo 16-bit PCM audio to `chat_id`.
+    /// Raw 48 kHz stereo signed 16-bit PCM frame.
     fn send_audio(&self, chat_id: i64, pcm: &[u8]) -> AppResult<()>;
 
-    /// Send one raw 720p YUV420p video frame to `chat_id`.
+    /// Raw 720p YUV420p frame.
     fn send_video(&self, chat_id: i64, yuv: &[u8]) -> AppResult<()>;
 
     fn pause(&self, chat_id: i64) -> AppResult<bool>;
@@ -179,10 +175,10 @@ pub trait CallBackend: Send + Sync {
 
     fn leave(&self, chat_id: i64) -> BoxFuture<'_, AppResult<()>>;
 
-    /// Return non-bot participants in `chat_id`'s voice chat, or `None` if unavailable.
+    /// Non-bot participant count, or `None` if unavailable.
     fn participant_count(&self, chat_id: i64) -> BoxFuture<'_, Option<usize>>;
 
-    /// Have the assistant user account leave `chat_id` after idle timeout (`auto_leave`).
+    /// Leave `chat_id` with the assistant account after idle timeout.
     fn assistant_leave_chat(&self, chat_id: i64) -> BoxFuture<'_, AppResult<()>>;
 
     fn subscribe_events(&self) -> broadcast::Receiver<CallEvent>;
@@ -190,7 +186,7 @@ pub trait CallBackend: Send + Sync {
     fn version(&self) -> String;
 }
 
-/// Abstraction over Telegram message delivery so handlers and callbacks test without live MTProto.
+/// Outgoing Telegram messaging abstraction for command and callback handlers.
 pub trait ChatResponder: Send + Sync {
     fn send_message(
         &self,
@@ -200,7 +196,7 @@ pub trait ChatResponder: Send + Sync {
         buttons: Vec<Vec<InlineBtn>>,
     ) -> BoxFuture<'_, AppResult<i32>>;
 
-    /// Send a previously cached Telegram photo handle for `cache_key`; returns `Ok(false)` on miss.
+    /// Send a cached Telegram photo by `cache_key`; returns `Ok(false)` on miss.
     fn try_send_cached_photo<'a>(
         &'a self,
         _chat_id: i64,
@@ -212,7 +208,7 @@ pub trait ChatResponder: Send + Sync {
         Box::pin(std::future::ready(Ok(false)))
     }
 
-    /// Upload and send `image_path`, caching the Telegram photo handle under `cache_key` when `Some`.
+    /// Upload and send `image_path`, caching the photo handle when `cache_key` is `Some`.
     fn send_photo_cached(
         &self,
         chat_id: i64,

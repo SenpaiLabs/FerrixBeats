@@ -36,7 +36,7 @@ fn to_grammers_buttons(rows: Vec<Vec<InlineBtn>>) -> Option<ReplyMarkup> {
     Some(ReplyMarkup::from_buttons(&mapped))
 }
 
-/// Build a Grammers [`InputMessage`] with optional reply target and inline keyboard markup.
+/// Build an [`InputMessage`] with optional reply target and inline buttons.
 pub(crate) fn build_input_message(
     text: String,
     reply_to: Option<i32>,

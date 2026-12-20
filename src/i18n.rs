@@ -8,7 +8,7 @@ use std::path::Path;
 
 use crate::error::{AppError, AppResult};
 
-/// Loaded translation tables keyed by language code (`"en"`, `"hi"`, ...).
+/// Locale tables keyed by language code (`"en"`, `"hi"`, ...).
 #[derive(Debug, Clone)]
 pub struct I18n {
     pub(crate) locales: HashMap<String, HashMap<String, String>>,
@@ -16,7 +16,7 @@ pub struct I18n {
 }
 
 impl I18n {
-    /// Load every `*.json` file in `dir`, requiring `"en"` (or `fallback_lang`) to exist.
+    /// Load `*.json` locales from `dir`; requires `fallback_lang` (e.g. `"en"`).
     pub fn load(dir: &Path, fallback_lang: &str) -> AppResult<Self> {
         let mut locales = HashMap::new();
         for entry in fs::read_dir(dir)? {
@@ -51,7 +51,7 @@ impl I18n {
         })
     }
 
-    /// Translate `key` for `lang`, falling back to configured default and English, then format `{name}` placeholders.
+    /// Translate `key` with default and English fallbacks, substituting `{name}` vars.
     pub fn t(&self, lang: &str, key: &str, vars: &[(&str, &str)]) -> String {
         let template = self
             .locales
@@ -69,7 +69,7 @@ impl I18n {
         render_template(template, vars)
     }
 
-    /// Return sorted `(code, display_name)` pairs for every loaded locale.
+    /// Sorted `(code, display_name)` pairs for all loaded locales.
     pub fn available_languages(&self) -> Vec<(&str, &str)> {
         let mut langs: Vec<(&str, &str)> = self
             .locales
@@ -83,7 +83,6 @@ impl I18n {
         langs
     }
 
-    /// Check whether a locale code exists.
     pub fn has_language(&self, lang: &str) -> bool {
         self.locales.contains_key(lang)
     }

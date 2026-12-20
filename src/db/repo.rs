@@ -43,14 +43,12 @@ async fn exists_matching<T: Send + Sync + serde::de::DeserializeOwned>(
     Ok(coll.find_one(filter).await?.is_some())
 }
 
-/// MongoDB-backed implementation of [`BotRepo`].
 #[derive(Clone, Debug)]
 pub struct MongoRepo {
     conns: MongoConnections,
 }
 
 impl MongoRepo {
-    /// Wrap established main and song cache MongoDB connections.
     pub fn new(conns: MongoConnections) -> Self {
         Self { conns }
     }

@@ -20,7 +20,7 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(30);
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(180);
 const MAX_QUERY_LEN: usize = 300;
 
-/// Normalize a user query or URL into a safe `yt-dlp` target string without shell interpolation.
+/// Normalize a query or URL into a safe `yt-dlp` target (no shell interpolation).
 pub fn normalize_target(query_or_url: &str, max_results: usize) -> AppResult<String> {
     let trimmed = query_or_url.trim();
     if trimmed.is_empty() {
@@ -128,7 +128,7 @@ fn is_blocked_ip(ip: IpAddr) -> bool {
 }
 
 async fn run_ytdlp(ytdlp_bin: &Path, args: &[String], limit: Duration) -> AppResult<String> {
-    // Pass discrete argv elements with kill_on_drop(true) to prevent command injection and zombies.
+    // Discrete argv + kill_on_drop avoids command injection and zombie children.
     let mut cmd = Command::new(ytdlp_bin);
     cmd.args(args)
         .stdin(Stdio::null())
@@ -166,7 +166,7 @@ pub(crate) fn extract_ytdlp_error(stderr: &str) -> String {
     chosen.chars().take(240).collect()
 }
 
-/// Search or resolve metadata for up to `limit` tracks without downloading media files.
+/// Search/resolve metadata for up to `limit` tracks without downloading media.
 pub async fn search_tracks(
     ytdlp_bin: &Path,
     query_or_url: &str,
@@ -188,7 +188,6 @@ pub async fn search_tracks(
     parse_ytdlp_candidates(&stdout)
 }
 
-/// Probe metadata for the single best matching track.
 pub async fn probe_track(
     ytdlp_bin: &Path,
     query_or_url: &str,
@@ -284,7 +283,7 @@ impl Drop for DownloadPrefixGuard {
     }
 }
 
-/// Download best audio (`webm`/`opus`/`m4a`) or video into `downloads_dir` and return the file path.
+/// Download best audio (`webm`/`opus`/`m4a`) or video into `downloads_dir`.
 pub async fn download_track(
     ytdlp_bin: &Path,
     ffmpeg_bin: &Path,
@@ -382,7 +381,7 @@ impl RawYtdlpOutput {
     }
 }
 
-/// Parse `yt-dlp --dump-single-json` output (single entry or `entries` search list) into candidates.
+/// Parse `yt-dlp --dump-single-json` output (single item or `entries` list).
 pub fn parse_ytdlp_candidates(raw_json: &str) -> AppResult<Vec<TrackCandidate>> {
     let parsed: RawYtdlpOutput = serde_json::from_str(raw_json)?;
     if let Some(entries) = parsed.entries {

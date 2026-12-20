@@ -11,15 +11,15 @@ use crate::models::BlacklistTargetKind;
 /// Permission tier required by a bot command or callback.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PermissionLevel {
-    /// Any non-blacklisted user.
+    /// Non-blacklisted user.
     Everyone,
-    /// Owner, sudo user, Telegram chat admin, or chat-authorised user.
+    /// Owner, sudo, chat admin, or chat-authorised user.
     AdminOrAuth,
-    /// Owner or Telegram chat admin.
+    /// Owner or chat admin.
     ChatAdmin,
-    /// Bot owner or sudo user.
+    /// Owner or sudo user.
     Sudo,
-    /// Bot owner only.
+    /// Owner only.
     Owner,
 }
 
@@ -33,7 +33,7 @@ pub struct CallerContext {
     pub is_group: bool,
 }
 
-/// Verify blacklist status and required role in one shared gate for all commands and callbacks.
+/// Enforce blacklist and role checks in one shared gate.
 pub async fn check_permission(
     cfg: &Config,
     repo: &dyn BotRepo,
@@ -43,7 +43,7 @@ pub async fn check_permission(
     check_permission_with(cfg, repo, None, caller, required).await
 }
 
-/// Verify blacklist status and required role, querying Telegram admin rights lazily if `clients` is supplied.
+/// Enforce blacklist and role checks, fetching admin rights lazily when `clients` is given.
 pub async fn check_permission_with(
     cfg: &Config,
     repo: &dyn BotRepo,
@@ -106,7 +106,7 @@ async fn has_required_role(
     })
 }
 
-/// Resolve peer references into a [`CallerContext`]; chat admin status is resolved lazily on demand.
+/// Build a [`CallerContext`]; admin status is resolved lazily on demand.
 pub async fn build_caller_context(
     clients: &TelegramClients,
     peer_ref: Option<grammers_session::types::PeerRef>,

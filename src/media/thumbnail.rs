@@ -44,7 +44,7 @@ pub fn normalize_telegram_photo(bytes: Vec<u8>) -> Option<(&'static str, Vec<u8>
     }
 }
 
-/// Fetch image bytes from a [`MediaSource`], resolving `ibb.co` HTML viewer pages and caching static URLs.
+/// Fetch image bytes, resolving `ibb.co` viewer pages and caching static URLs.
 pub async fn fetch_media_source_bytes(http: &HttpClient, source: &MediaSource) -> Option<Vec<u8>> {
     match source {
         MediaSource::Local(path) => tokio::fs::read(path).await.ok(),
@@ -52,7 +52,7 @@ pub async fn fetch_media_source_bytes(http: &HttpClient, source: &MediaSource) -
     }
 }
 
-/// Extract a direct `og:image` or `twitter:image` URL from viewer HTML such as `ibb.co` pages.
+/// Extract `og:image` / `twitter:image` from HTML viewer pages such as `ibb.co`.
 pub fn extract_og_image_url(html: &str) -> Option<String> {
     let lower = html.to_ascii_lowercase();
     let mut search_from = 0usize;
@@ -137,7 +137,7 @@ async fn fetch_bounded_url(http: &HttpClient, url: &str) -> Option<Vec<u8>> {
         .ok()
 }
 
-/// Generate a 1280x720 PNG thumbnail inside `downloads_dir` using track art, `default_thumb`, or gradient fallback.
+/// Render a 1280x720 PNG thumbnail in `downloads_dir` (track art, `default_thumb`, or gradient).
 pub async fn generate_thumbnail_png(
     http: &HttpClient,
     thumb_url: Option<&str>,
@@ -177,7 +177,7 @@ fn render_card_png(fetched: Option<&[u8]>, out_path: &Path) -> AppResult<()> {
         None => gradient_background(),
     };
 
-    // Darken bottom overlay strip so foreground card contrast remains readable.
+    // Darken bottom strip for foreground text contrast.
     for y in 620..720 {
         for x in 0..1280 {
             let p = canvas.get_pixel_mut(x, y);

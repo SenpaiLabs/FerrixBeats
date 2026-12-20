@@ -20,7 +20,7 @@ use crate::state::AppState;
 use super::play::play_candidate_for_playlist;
 use super::{join_or_none, play_candidate_in_chat, require_caller, CommandArgs};
 
-/// Handle `/playlist <save|list|play|delete> ...`: manages personal playlists (limit 20).
+/// `/playlist <save|list|play|delete>` — personal playlists (capped at `playlist_limit`).
 pub async fn handle(cmd: CommandArgs<'_>) -> AppResult<()> {
     require_caller(&cmd, PermissionLevel::Everyone).await?;
 

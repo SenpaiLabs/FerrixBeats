@@ -25,13 +25,12 @@ use crate::state::AppState;
 /// Parsed Telegram slash command.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParsedCommand {
-    /// Lowercase command name without leading `/` or `@bot` suffix.
+    /// Lowercase name without leading `/` or `@bot` suffix.
     pub name: String,
-    /// Trimmed argument text after the command token.
     pub args: String,
 }
 
-/// Extract a slash command addressed to this bot (or any `/cmd` without `@other_bot`).
+/// Parse a slash command addressed to this bot (ignores `@other_bot`).
 pub fn parse_command(text: &str, bot_username: &str) -> Option<ParsedCommand> {
     let without_slash = text.trim().strip_prefix('/')?;
     let mut parts = without_slash.splitn(2, char::is_whitespace);
@@ -168,7 +167,7 @@ async fn reply_error_key(
     .await
 }
 
-/// Stream bot updates from Telegram until `shutdown` fires, spawning each handler onto `tracker`.
+/// Stream updates until `shutdown` fires, spawning each handler onto `tracker`.
 pub async fn run_bot_updates(
     state: AppState,
     clients: TelegramClients,

@@ -15,7 +15,6 @@ use crate::media::ytdlp;
 use crate::state::AppState;
 use crate::ui::inline_search_buttons;
 
-/// Build shareable inline query [`Article`] results from search candidates.
 pub fn build_inline_articles(
     i18n: &crate::i18n::I18n,
     lang: &str,
@@ -41,7 +40,7 @@ pub fn build_inline_articles(
         .collect()
 }
 
-/// Handle live Telegram inline search (`@FerrixBeatBot <song>`).
+/// Handle inline search (`@<bot> <query>`).
 pub async fn handle_inline_query(state: &AppState, query: InlineQuery) {
     let text = query.text().trim();
     if text.is_empty() {

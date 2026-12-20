@@ -23,7 +23,7 @@ use crate::ui::{player_controls, InlineBtn};
 
 use super::{require_caller, CommandArgs};
 
-/// Handle `/play` and `/vplay`: plays a track from name, URL, or replied audio message.
+/// Handle `/play` and `/vplay` from a query, URL, or replied audio/video message.
 pub async fn handle(mut cmd: CommandArgs<'_>) -> AppResult<()> {
     if let Err(err) = require_caller(&cmd, PermissionLevel::Everyone).await {
         cleanup_replied(cmd.replied_media.as_ref()).await;
@@ -247,7 +247,7 @@ pub(super) async fn send_state_image(
     .await
 }
 
-/// Resolve a `TrackCandidate` through cache/yt-dlp, validate limits, enqueue/play, and announce.
+/// Resolve a [`TrackCandidate`] via cache or `yt-dlp`, enforce limits, enqueue, and announce.
 pub async fn play_candidate_in_chat(
     state: &AppState,
     caller: &CallerContext,
@@ -258,7 +258,7 @@ pub async fn play_candidate_in_chat(
     play_candidate_internal(state, caller, reply_to, candidate, is_video, None).await
 }
 
-/// Resolve and enqueue a background playlist candidate, aborting cleanly if `cancel` triggers.
+/// Resolve and enqueue a playlist track in the background, stopping if `cancel` fires.
 pub(crate) async fn play_candidate_for_playlist(
     state: &AppState,
     caller: &CallerContext,
@@ -342,7 +342,6 @@ async fn play_candidate_internal(
     enqueue_track_and_announce(state, caller.chat_id, reply_to, track).await
 }
 
-/// Probe `query` via `yt-dlp` and play it in `caller.chat_id`.
 pub async fn probe_and_play(
     state: &AppState,
     caller: &CallerContext,
@@ -357,7 +356,6 @@ pub async fn probe_and_play(
     play_candidate_in_chat(state, caller, reply_to, candidate, is_video).await
 }
 
-/// Enqueue an already-local `Track` and reply with Now Playing or Queued notice.
 pub async fn enqueue_track_and_announce(
     state: &AppState,
     chat_id: i64,
@@ -401,7 +399,6 @@ async fn send_queued_reply(
     .await
 }
 
-/// Send the localized Now Playing card with control inline buttons.
 pub async fn announce_now_playing(
     state: &AppState,
     chat_id: i64,

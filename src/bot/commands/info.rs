@@ -14,7 +14,6 @@ use crate::ui::{help_buttons, language_buttons, start_buttons};
 use super::play::send_state_image;
 use super::{require_caller, CommandArgs};
 
-/// Handle `/start` and `/help`: sends welcome or command overview using centralized UI keyboards.
 pub async fn handle_start(cmd: CommandArgs<'_>) -> AppResult<()> {
     require_caller(&cmd, PermissionLevel::Everyone).await?;
 
@@ -42,7 +41,6 @@ pub async fn handle_start(cmd: CommandArgs<'_>) -> AppResult<()> {
     .await
 }
 
-/// Handle `/ping`: verifies access and replies with latency, uptime, and optional `ping_image`.
 pub async fn handle_ping(cmd: CommandArgs<'_>) -> AppResult<()> {
     require_caller(&cmd, PermissionLevel::Everyone).await?;
     let settings = cmd.state.chat_settings(cmd.caller.chat_id).await?;
@@ -66,14 +64,13 @@ pub async fn handle_ping(cmd: CommandArgs<'_>) -> AppResult<()> {
     .await
 }
 
-/// Handle `/language`: shows inline buttons for all loaded locales in `locales/`.
 pub async fn handle_language(cmd: CommandArgs<'_>) -> AppResult<()> {
     require_caller(&cmd, PermissionLevel::ChatAdmin).await?;
     let rows = language_buttons(&cmd.state.i18n);
     cmd.reply_buttons("language_prompt", &[], rows).await
 }
 
-/// Handle `/status` (owner and sudo): reports RAM, CPU, disk space, active chats, and uptime.
+/// `/status` (owner/sudo) — RAM, CPU, disk, active chats, and uptime.
 pub async fn handle_status(cmd: CommandArgs<'_>) -> AppResult<()> {
     require_caller(&cmd, PermissionLevel::Sudo).await?;
 

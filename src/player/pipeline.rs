@@ -40,7 +40,6 @@ impl FrameReader for FfmpegProcess {
     }
 }
 
-/// Parameters passed to the background streaming task for a single track playthrough.
 pub struct StreamJob {
     pub chat_id: i64,
     pub generation: u64,
@@ -54,7 +53,7 @@ pub struct StreamJob {
     pub finished_tx: mpsc::UnboundedSender<(i64, u64)>,
 }
 
-/// Spawn `ffmpeg` and pump paced 10 ms audio PCM chunks (and optional video frames) to `CallBackend`.
+/// Spawn `ffmpeg` and pump paced 10 ms PCM chunks (plus optional video) to `CallBackend`.
 pub async fn run_stream_job(job: StreamJob) {
     let mut audio_proc =
         match FfmpegProcess::open_audio(&job.ffmpeg_bin, &job.track.local_path, job.seek_secs) {

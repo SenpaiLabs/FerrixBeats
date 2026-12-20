@@ -25,14 +25,12 @@ pub use advance::{on_track_finished, on_track_finished_detail, skip};
 pub(crate) use controls::enqueue_for_playlist;
 pub use controls::{pause, play_or_enqueue, resume, seek, stop};
 
-/// Outcome returned when adding a track to a chat player.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlayOutcome {
     Started(Track),
     Queued { track: Track, position: usize },
 }
 
-/// Outcome returned when skipping or finishing a track.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AdvanceOutcome {
     Playing(Track),
@@ -40,7 +38,6 @@ pub enum AdvanceOutcome {
     Stale,
 }
 
-/// Shared runtime dependencies injected into per-chat [`Player`] operations.
 #[derive(Clone)]
 pub struct PlayerDeps {
     pub ffmpeg_bin: PathBuf,
@@ -62,7 +59,7 @@ pub struct Player {
     active_playlist: Arc<std::sync::Mutex<Option<(u64, CancellationToken)>>>,
 }
 
-/// RAII guard clearing [`Player::active_playlist`] on normal exit, early return, abort, or panic.
+/// Clears [`Player::active_playlist`] on drop (normal exit, abort, or panic).
 pub(crate) struct PlaylistLoadFinishGuard {
     active_playlist: Arc<std::sync::Mutex<Option<(u64, CancellationToken)>>>,
     load_id: u64,
@@ -81,7 +78,6 @@ impl Drop for PlaylistLoadFinishGuard {
 }
 
 impl Player {
-    /// Create a new idle player for `chat_id` with bounded `queue_limit`.
     pub fn new(chat_id: i64, queue_limit: usize) -> Self {
         Self {
             chat_id,
@@ -94,7 +90,6 @@ impl Player {
         }
     }
 
-    /// Snapshot current track, position, and queued tracks.
     pub fn snapshot(&self) -> PlayerSnapshot {
         PlayerSnapshot {
             current: self.session.as_ref().map(|s| s.current.clone()),
@@ -125,7 +120,6 @@ impl Player {
         self.idle_since = Some(Instant::now());
     }
 
-    /// Set remaining loop count for the active track.
     pub fn set_loop(&mut self, count: u32) -> AppResult<()> {
         let session = self
             .session
@@ -141,7 +135,7 @@ impl Player {
         g
     }
 
-    /// Install and return `(load_id, cancel_token, finish_guard)` for background playlist loading.
+    /// Register a background playlist load and return `(load_id, cancel_token, guard)`.
     pub(crate) fn install_playlist_load(
         &mut self,
     ) -> Option<(u64, CancellationToken, PlaylistLoadFinishGuard)> {
@@ -166,7 +160,6 @@ impl Player {
         Some((id, token, guard))
     }
 
-    /// Cancel any active background playlist loader for this chat.
     pub(crate) fn cancel_playlist_load(&mut self) {
         let prev = {
             let mut active = self
@@ -180,7 +173,6 @@ impl Player {
         }
     }
 
-    /// Return whether a background playlist loader is currently active for this chat.
     pub fn has_active_playlist_load(&self) -> bool {
         self.active_playlist
             .lock()
@@ -189,7 +181,7 @@ impl Player {
             .is_some_and(|(_, cur)| !cur.is_cancelled())
     }
 
-    /// Return whether `(load_id, token)` still belongs to an uncancelled playlist load.
+    /// True if `(load_id, token)` still belongs to the active uncancelled load.
     pub(crate) fn is_playlist_load_active(&self, load_id: u64, token: &CancellationToken) -> bool {
         !token.is_cancelled()
             && self

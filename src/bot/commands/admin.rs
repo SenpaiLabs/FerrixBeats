@@ -18,7 +18,7 @@ use super::{
     join_or_none, parse_numeric_user_id, reply_user_id_change, require_caller, CommandArgs,
 };
 
-/// Shared list/add/remove handler for chat-scoped `auth` and global `sudo` commands.
+/// Shared add/remove/list handler for `auth` (chat-scoped) and `sudo` (global).
 async fn handle_user_list_cmd(
     cmd: CommandArgs<'_>,
     level: PermissionLevel,
@@ -64,7 +64,7 @@ async fn handle_user_list_cmd(
     Ok(())
 }
 
-/// Handle `/auth`, `/unauth`, and `/authusers`: manages non-admin authorised users per chat.
+/// `/auth`, `/unauth`, `/authusers` — manage per-chat authorised non-admins.
 pub async fn handle_auth(cmd: CommandArgs<'_>) -> AppResult<()> {
     handle_user_list_cmd(
         cmd,
@@ -78,7 +78,7 @@ pub async fn handle_auth(cmd: CommandArgs<'_>) -> AppResult<()> {
     .await
 }
 
-/// Handle `/addsudo`, `/delsudo`, and `/sudolist` (owner only).
+/// `/addsudo`, `/delsudo`, `/sudolist` (owner only).
 pub async fn handle_sudo(cmd: CommandArgs<'_>) -> AppResult<()> {
     handle_user_list_cmd(
         cmd,
@@ -92,7 +92,7 @@ pub async fn handle_sudo(cmd: CommandArgs<'_>) -> AppResult<()> {
     .await
 }
 
-/// Handle `/blacklist` and `/unblacklist`: blocks or unblocks a user ID or chat ID.
+/// `/blacklist`, `/unblacklist` — block or unblock a user or chat ID.
 pub async fn handle_blacklist(cmd: CommandArgs<'_>) -> AppResult<()> {
     require_caller(&cmd, PermissionLevel::Sudo).await?;
 
@@ -145,7 +145,7 @@ fn parse_blacklist_target(args: &str) -> AppResult<(BlacklistTargetKind, i64)> {
     Ok((kind, id))
 }
 
-/// Handle `/activevc`: lists every chat currently streaming from in-memory player state.
+/// `/activevc` — list chats currently streaming.
 pub async fn handle_active_calls(cmd: CommandArgs<'_>) -> AppResult<()> {
     require_caller(&cmd, PermissionLevel::Sudo).await?;
 
@@ -193,7 +193,7 @@ fn parse_broadcast_args(args: &str) -> AppResult<(BroadcastMode, &str)> {
     }
 }
 
-/// Handle `/broadcast` (owner and sudo): throttled delivery with typed RPC flood-wait backoff and dead-chat cleanup.
+/// `/broadcast` (owner/sudo) — throttled fan-out with flood-wait backoff and dead-target pruning.
 pub async fn handle_broadcast(cmd: CommandArgs<'_>) -> AppResult<()> {
     require_caller(&cmd, PermissionLevel::Sudo).await?;
 
@@ -282,7 +282,7 @@ fn is_dead_target(err: &AppError) -> bool {
     .any(|code| rpc.is(code))
 }
 
-/// Handle `/eval` (owner only, disabled unless `config.enable_eval` is explicitly `true`).
+/// `/eval` (owner only; requires `config.enable_eval = true`).
 pub async fn handle_eval(cmd: CommandArgs<'_>) -> AppResult<()> {
     require_caller(&cmd, PermissionLevel::Owner).await?;
 
@@ -290,7 +290,7 @@ pub async fn handle_eval(cmd: CommandArgs<'_>) -> AppResult<()> {
         return cmd.reply("eval_disabled", &[]).await;
     }
 
-    // Read-only runtime inspector without shell execution so command injection is impossible.
+    // Read-only inspector; never spawns a shell.
     let expr = cmd.args.trim().to_ascii_lowercase();
     let output = match expr.as_str() {
         "players" => {
@@ -310,7 +310,7 @@ pub async fn handle_eval(cmd: CommandArgs<'_>) -> AppResult<()> {
         .map(|_| ())
 }
 
-/// Handle `/restart` (owner and sudo): stops all active streams, refreshes cookies, then initiates clean restart.
+/// `/restart` (owner/sudo) — stop active streams, refresh cookies, and trigger re-exec.
 pub async fn handle_restart(cmd: CommandArgs<'_>) -> AppResult<()> {
     require_caller(&cmd, PermissionLevel::Sudo).await?;
 

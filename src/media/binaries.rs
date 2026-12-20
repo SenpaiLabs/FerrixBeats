@@ -16,14 +16,12 @@ use crate::config::Config;
 use crate::error::{AppError, AppResult};
 use crate::media::files::set_unix_mode;
 
-/// Resolved local paths to `yt-dlp` and `ffmpeg` executables.
 #[derive(Debug, Clone)]
 pub struct ResolvedBinaries {
     pub ytdlp: PathBuf,
     pub ffmpeg: PathBuf,
 }
 
-/// Platform-appropriate filename for an executable binary.
 pub fn platform_exe_name(base: &str) -> String {
     if cfg!(windows) {
         format!("{base}.exe")
@@ -32,7 +30,6 @@ pub fn platform_exe_name(base: &str) -> String {
     }
 }
 
-/// Official `yt-dlp` GitHub release URL for the given `(os, arch)` pair.
 pub fn ytdlp_release_url(os: &str, arch: &str) -> AppResult<&'static str> {
     match (os, arch) {
         ("linux", "x86_64") => {
@@ -53,7 +50,7 @@ pub fn ytdlp_release_url(os: &str, arch: &str) -> AppResult<&'static str> {
     }
 }
 
-/// Resolve an already-present binary from explicit env override or `bin_dir`, returning `None` if download is needed.
+/// Check explicit override path or `bin_dir`; returns `None` if download is needed.
 pub fn find_existing_binary(
     override_path: Option<&Path>,
     bin_dir: &Path,
@@ -76,7 +73,7 @@ pub fn find_existing_binary(
     Ok(None)
 }
 
-/// Locate `yt-dlp` and `ffmpeg` from env overrides or `bin_dir`, downloading official releases when missing.
+/// Resolve `yt-dlp` and `ffmpeg` from env overrides or `bin_dir`, downloading if missing.
 pub async fn resolve_or_install_binaries(
     cfg: &Config,
     bin_dir: &Path,
@@ -141,7 +138,7 @@ async fn download_ffmpeg_into(bin_dir: &Path) -> AppResult<PathBuf> {
         let archive = match download_ffmpeg_package(primary_url, &dest_dir) {
             Ok(path) => path,
             Err(primary_err) => {
-                // Fallback to BtbN master build on Linux if pinned minor asset rotated.
+                // Fallback to BtbN master if the pinned Linux asset rotated.
                 if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
                     download_ffmpeg_package(
                         "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz",

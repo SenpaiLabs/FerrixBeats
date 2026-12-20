@@ -114,7 +114,6 @@ pub(super) async fn rollback_failed_start(
     }
 }
 
-/// Play `track` immediately if idle, or append it to the chat queue.
 pub async fn play_or_enqueue(
     player: &Arc<Mutex<Player>>,
     deps: &PlayerDeps,
@@ -123,7 +122,7 @@ pub async fn play_or_enqueue(
     enqueue_inner(player, deps, track, None).await
 }
 
-/// Enqueue `track` (or start a fresh session if natural-end left idle) for an active playlist load.
+/// Enqueue `track` (or start fresh if natural-end left idle) during playlist loading.
 pub(crate) async fn enqueue_for_playlist(
     player: &Arc<Mutex<Player>>,
     deps: &PlayerDeps,
@@ -200,12 +199,10 @@ async fn start_allocated_session(
     }
 }
 
-/// Pause the active session for `player`.
 pub async fn pause(player: &Arc<Mutex<Player>>, deps: &PlayerDeps) -> AppResult<()> {
     set_paused(player, deps, true).await
 }
 
-/// Resume a paused session for `player`.
 pub async fn resume(player: &Arc<Mutex<Player>>, deps: &PlayerDeps) -> AppResult<()> {
     set_paused(player, deps, false).await
 }
@@ -228,7 +225,7 @@ async fn set_paused(player: &Arc<Mutex<Player>>, deps: &PlayerDeps, paused: bool
     Ok(())
 }
 
-/// Seek forward or backward in the currently playing track by `offset_secs`.
+/// Seek forward/backward by `offset_secs` (preserving paused state).
 pub async fn seek(
     player: &Arc<Mutex<Player>>,
     deps: &PlayerDeps,
@@ -273,7 +270,6 @@ fn compute_seek_target(old: &Session, offset_secs: u64, forward: bool) -> u64 {
     }
 }
 
-/// Stop active playback, clear the queue, release all file references, and leave the voice chat.
 pub async fn stop(player: &Arc<Mutex<Player>>, deps: &PlayerDeps) -> AppResult<()> {
     let (chat_id, stopped, queued) = {
         let mut guard = player.lock().await;
