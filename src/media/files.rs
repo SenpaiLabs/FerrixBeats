@@ -9,7 +9,7 @@ use crate::error::{AppError, AppResult};
 
 static NEXT_FILE_SEQ: AtomicU64 = AtomicU64::new(1);
 
-/// Return a process-wide unique numeric suffix so concurrent chats never collide on temp paths.
+/// Process-wide unique suffix to avoid temp-file collisions across concurrent chats.
 pub fn next_unique_suffix() -> u64 {
     NEXT_FILE_SEQ.fetch_add(1, Ordering::Relaxed)
 }
@@ -20,7 +20,7 @@ fn sanitize_id(raw: &str) -> String {
         .collect()
 }
 
-/// Return a non-empty filename stem derived from `raw` (`"track"` if sanitized string is empty).
+/// Non-empty sanitized filename stem (falls back to `"track"`).
 pub fn safe_file_stem(raw: &str) -> String {
     let safe = sanitize_id(raw);
     if safe.is_empty() {
@@ -30,14 +30,13 @@ pub fn safe_file_stem(raw: &str) -> String {
     }
 }
 
-/// Remove a temporary file automatically on drop unless explicitly disarmed.
+/// Deletes a temporary file on drop unless disarmed.
 pub struct TempFileGuard {
     path: PathBuf,
     disarmed: bool,
 }
 
 impl TempFileGuard {
-    /// Wrap `path` for automatic removal when dropped unless disarmed.
     pub fn new(path: PathBuf) -> Self {
         Self {
             path,
@@ -45,12 +44,10 @@ impl TempFileGuard {
         }
     }
 
-    /// Disarm cleanup so `Drop` leaves the file in place.
     pub fn disarm(&mut self) {
         self.disarmed = true;
     }
 
-    /// Return the guarded file path.
     pub fn path(&self) -> &Path {
         &self.path
     }
@@ -64,7 +61,7 @@ impl Drop for TempFileGuard {
     }
 }
 
-/// Set Unix file mode bits (`0o600`, `0o755`, etc.); no-op on non-Unix platforms.
+/// Apply Unix permission bits; no-op on non-Unix platforms.
 #[cfg(unix)]
 pub(crate) fn set_unix_mode(path: &Path, mode: u32) -> AppResult<()> {
     use std::os::unix::fs::PermissionsExt;
@@ -79,7 +76,7 @@ pub(crate) fn set_unix_mode(_path: &Path, _mode: u32) -> AppResult<()> {
     Ok(())
 }
 
-/// Write sensitive bytes (cookies, cached bot session) with mode `0o600` on create and overwrite.
+/// Write sensitive bytes with mode `0o600` on create and overwrite.
 pub(crate) fn write_private_file(path: &Path, bytes: &[u8]) -> AppResult<()> {
     use std::io::Write;
 
@@ -97,7 +94,7 @@ pub(crate) fn write_private_file(path: &Path, bytes: &[u8]) -> AppResult<()> {
     Ok(())
 }
 
-/// Insert into a bounded map, clearing it first when at capacity for a new key.
+/// Insert into a bounded map, clearing it when full before adding a new key.
 pub(crate) fn bounded_insert<K: Eq + std::hash::Hash, V>(
     map: &mut std::collections::HashMap<K, V>,
     max: usize,
@@ -110,7 +107,7 @@ pub(crate) fn bounded_insert<K: Eq + std::hash::Hash, V>(
     map.insert(key, val);
 }
 
-/// Read an HTTP response body up to `max_bytes` so oversized remote assets cannot exhaust RAM.
+/// Read an HTTP body capped at `max_bytes`.
 pub async fn read_bounded_bytes(
     mut resp: reqwest::Response,
     max_bytes: usize,
@@ -135,7 +132,6 @@ pub async fn read_bounded_bytes(
     Ok(bytes)
 }
 
-/// Enforce the configured `duration_limit_secs` cap before downloading or queueing.
 pub fn validate_duration(duration_secs: u64, limit_secs: u64) -> AppResult<()> {
     if duration_secs > limit_secs {
         return Err(AppError::LimitExceeded(format!(
@@ -146,7 +142,6 @@ pub fn validate_duration(duration_secs: u64, limit_secs: u64) -> AppResult<()> {
     Ok(())
 }
 
-/// Format seconds as `MM:SS` or `HH:MM:SS`.
 pub fn format_duration(total_secs: u64) -> String {
     let hours = total_secs / 3600;
     let mins = (total_secs % 3600) / 60;

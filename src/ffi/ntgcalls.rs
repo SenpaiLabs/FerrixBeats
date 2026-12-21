@@ -19,7 +19,7 @@ struct CallbackState {
     tx: broadcast::Sender<CallEvent>,
 }
 
-/// Safe RAII wrapper around the C++ `fb_ntg_handle_t` opaque pointer.
+/// RAII wrapper around the C++ `fb_ntg_handle_t` handle.
 pub struct NtgCall {
     handle: NonNull<bindings::fb_ntg_handle_t>,
     _callbacks: Box<CallbackState>,
@@ -49,7 +49,6 @@ extern "C" fn connection_change_cb(chat_id: i64, state_code: i32, user_data: *mu
 }
 
 impl NtgCall {
-    /// Allocate and initialize a new `ntgcalls` instance with registered callbacks.
     pub fn new() -> AppResult<Self> {
         // SAFETY: `fb_ntg_create` takes no arguments and returns either null or a valid heap handle.
         let raw = unsafe { bindings::fb_ntg_create() };
@@ -98,7 +97,6 @@ impl NtgCall {
         ))
     }
 
-    /// Return the static version string reported by `ntgcalls`.
     pub fn version(&self) -> String {
         // SAFETY: `fb_ntg_version` returns a static NUL-terminated ASCII string from `ntgcalls`.
         let ptr = unsafe { bindings::fb_ntg_version() };
@@ -111,7 +109,7 @@ impl NtgCall {
             .into_owned()
     }
 
-    /// Generate WebRTC join params JSON for `chat_id`.
+    /// Build WebRTC join params JSON for `chat_id`.
     pub fn create_call(&self, chat_id: i64) -> AppResult<String> {
         let mut buf = vec![0u8; 32 * 1024];
         // SAFETY: `self.handle_ptr()` is valid and `buf` is writable for `buf.len()` bytes.
@@ -129,7 +127,6 @@ impl NtgCall {
         Ok(cstr.to_string_lossy().into_owned())
     }
 
-    /// Configure external audio/video sources for `chat_id`.
     pub fn set_external_sources(&self, chat_id: i64, has_video: bool) -> AppResult<()> {
         let rw = self.chat_rwlock(chat_id)?;
         let _write = rw
@@ -151,7 +148,7 @@ impl NtgCall {
         check_rc(rc)
     }
 
-    /// Complete WebRTC connection with Telegram's `UpdateGroupCallConnection` transport JSON.
+    /// Finish WebRTC setup with Telegram's `UpdateGroupCallConnection` JSON.
     pub fn connect(&self, chat_id: i64, params_json: &str) -> AppResult<()> {
         let c_params = CString::new(params_json)
             .map_err(|_| AppError::Ffi("params JSON contained interior NUL".to_string()))?;
@@ -160,7 +157,7 @@ impl NtgCall {
         check_rc(rc)
     }
 
-    /// Send one raw PCM audio frame to `chat_id`, skipping without blocking if lifecycle changes run.
+    /// Send one PCM frame; skips without blocking if a lifecycle change holds the lock.
     pub fn send_audio(&self, chat_id: i64, pcm: &[u8]) -> AppResult<()> {
         let rw = self.chat_rwlock(chat_id)?;
         let Ok(_read) = rw.try_read() else {
@@ -173,7 +170,7 @@ impl NtgCall {
         check_rc(rc)
     }
 
-    /// Send one raw YUV420p video frame to `chat_id`, skipping without blocking if lifecycle changes run.
+    /// Send one YUV420p frame; skips without blocking if a lifecycle change holds the lock.
     pub fn send_video(&self, chat_id: i64, yuv: &[u8]) -> AppResult<()> {
         let rw = self.chat_rwlock(chat_id)?;
         let Ok(_read) = rw.try_read() else {

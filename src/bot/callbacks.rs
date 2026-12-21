@@ -17,7 +17,7 @@ use crate::player::AdvanceOutcome;
 use crate::state::AppState;
 use crate::ui::UiAction;
 
-/// Pure callback action dispatcher shared by live Telegram updates and tests.
+/// Dispatch a parsed callback action against `state` and `clients`.
 pub async fn handle_callback_data(
     state: &AppState,
     caller: CallerContext,
@@ -190,7 +190,7 @@ async fn edit_stopped(
     Ok(msg)
 }
 
-/// Handle a live Telegram [`CallbackQuery`] update.
+/// Handle a live [`CallbackQuery`] update.
 pub async fn handle_callback_query(
     state: &AppState,
     clients: &TelegramClients,

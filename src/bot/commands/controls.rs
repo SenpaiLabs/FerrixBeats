@@ -16,21 +16,18 @@ use crate::state::AppState;
 
 use super::{announce_now_playing, play_candidate_in_chat, require_caller, CommandArgs};
 
-/// Handle `/pause`: pauses the active stream in this chat.
 pub async fn handle_pause(cmd: CommandArgs<'_>) -> AppResult<()> {
     require_caller(&cmd, PermissionLevel::AdminOrAuth).await?;
     set_chat_paused(cmd.state, cmd.caller.chat_id, true).await?;
     cmd.reply("paused", &[]).await
 }
 
-/// Handle `/resume`: resumes a paused stream in this chat.
 pub async fn handle_resume(cmd: CommandArgs<'_>) -> AppResult<()> {
     require_caller(&cmd, PermissionLevel::AdminOrAuth).await?;
     set_chat_paused(cmd.state, cmd.caller.chat_id, false).await?;
     cmd.reply("resumed", &[]).await
 }
 
-/// Handle `/skip`: skips the active track and plays the next queued item or ends the stream.
 pub async fn handle_skip(cmd: CommandArgs<'_>) -> AppResult<()> {
     require_caller(&cmd, PermissionLevel::AdminOrAuth).await?;
     match skip_in_chat(cmd.state, cmd.caller.chat_id, Some(cmd.message_id)).await? {
@@ -39,14 +36,12 @@ pub async fn handle_skip(cmd: CommandArgs<'_>) -> AppResult<()> {
     }
 }
 
-/// Handle `/stop`: clears the queue, ends playback, and leaves the voice chat.
 pub async fn handle_stop(cmd: CommandArgs<'_>) -> AppResult<()> {
     require_caller(&cmd, PermissionLevel::AdminOrAuth).await?;
     stop_in_chat(cmd.state, cmd.caller.chat_id).await?;
     cmd.reply("stopped", &[]).await
 }
 
-/// Pause or resume the active player for `chat_id`.
 pub(crate) async fn set_chat_paused(state: &AppState, chat_id: i64, paused: bool) -> AppResult<()> {
     let p = state.require_player(chat_id).await?;
     let deps = state.player_deps();
@@ -57,7 +52,7 @@ pub(crate) async fn set_chat_paused(state: &AppState, chat_id: i64, paused: bool
     }
 }
 
-/// Skip the current track in `chat_id` and announce the next playing track if one starts.
+/// Skip the current track and announce the next one if playback continues.
 pub(crate) async fn skip_in_chat(
     state: &AppState,
     chat_id: i64,
@@ -73,7 +68,6 @@ pub(crate) async fn skip_in_chat(
     Ok(outcome)
 }
 
-/// Stop playback, clear queue, and leave the call in `chat_id` if a player exists.
 pub(crate) async fn stop_in_chat(state: &AppState, chat_id: i64) -> AppResult<()> {
     if let Some(p) = state.existing_player(chat_id).await {
         player::stop(&p, &state.player_deps()).await?;
@@ -81,7 +75,6 @@ pub(crate) async fn stop_in_chat(state: &AppState, chat_id: i64) -> AppResult<()
     Ok(())
 }
 
-/// Handle `/queue`: displays the current song and queued items with pagination buttons.
 pub async fn handle_queue(cmd: CommandArgs<'_>) -> AppResult<()> {
     require_caller(&cmd, PermissionLevel::Everyone).await?;
 
@@ -100,12 +93,11 @@ pub async fn handle_queue(cmd: CommandArgs<'_>) -> AppResult<()> {
         .map(|_| ())
 }
 
-/// Handle `/seek` and `/seekback`: jumps forward or backward by `N` seconds.
 pub async fn handle_seek(cmd: CommandArgs<'_>) -> AppResult<()> {
     require_caller(&cmd, PermissionLevel::AdminOrAuth).await?;
 
     let secs: u64 = cmd.args.trim().parse().map_err(|_| {
-        AppError::Media("Usage: /seek <seconds> or /seekback <seconds>".to_string())
+        AppError::InvalidInput("Usage: /seek <seconds> or /seekback <seconds>".to_string())
     })?;
     let forward = cmd.name != "seekback";
     let p = cmd.state.require_player(cmd.caller.chat_id).await?;
@@ -125,7 +117,6 @@ pub async fn handle_seek(cmd: CommandArgs<'_>) -> AppResult<()> {
     .await
 }
 
-/// Handle `/loop <count|off>`: repeats the current song `count` times or turns looping off.
 pub async fn handle_loop(cmd: CommandArgs<'_>) -> AppResult<()> {
     require_caller(&cmd, PermissionLevel::AdminOrAuth).await?;
 
@@ -134,7 +125,7 @@ pub async fn handle_loop(cmd: CommandArgs<'_>) -> AppResult<()> {
         0
     } else {
         arg.parse()
-            .map_err(|_| AppError::Media("Usage: /loop <count|off>".to_string()))?
+            .map_err(|_| AppError::InvalidInput("Usage: /loop <count|off>".to_string()))?
     };
 
     let player = cmd.state.require_player(cmd.caller.chat_id).await?;
@@ -148,7 +139,6 @@ pub async fn handle_loop(cmd: CommandArgs<'_>) -> AppResult<()> {
     }
 }
 
-/// Handle `/autoplay [on|off]`: toggles or displays related-track autoplay for this chat.
 pub async fn handle_autoplay(cmd: CommandArgs<'_>) -> AppResult<()> {
     require_caller(&cmd, PermissionLevel::AdminOrAuth).await?;
 
@@ -159,7 +149,11 @@ pub async fn handle_autoplay(cmd: CommandArgs<'_>) -> AppResult<()> {
         "" => !current.autoplay,
         "on" | "enable" | "true" | "1" => true,
         "off" | "disable" | "false" | "0" => false,
-        _ => return Err(AppError::Media("Usage: /autoplay [on|off]".to_string())),
+        _ => {
+            return Err(AppError::InvalidInput(
+                "Usage: /autoplay [on|off]".to_string(),
+            ))
+        }
     };
 
     cmd.state
@@ -170,7 +164,7 @@ pub async fn handle_autoplay(cmd: CommandArgs<'_>) -> AppResult<()> {
     cmd.reply("autoplay_status", &[("state", state_str)]).await
 }
 
-/// Queue a related track automatically when the queue finishes and chat `autoplay` is enabled.
+/// Queue a related track when the queue empties and chat `autoplay` is enabled.
 pub async fn maybe_autoplay_next(state: &AppState, chat_id: i64, last_track: &Track) -> bool {
     let Ok(settings) = state.chat_settings(chat_id).await else {
         return false;

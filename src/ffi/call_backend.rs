@@ -27,7 +27,7 @@ struct ActiveCall {
     has_video: bool,
 }
 
-/// Live Telegram + `ntgcalls` backend driving group voice chats through assistant user accounts.
+/// Live Telegram + `ntgcalls` call backend driven by assistant user accounts.
 pub struct TelegramNtgBackend {
     ntg: Arc<NtgCall>,
     bot: Option<Client>,
@@ -40,7 +40,6 @@ pub struct TelegramNtgBackend {
 }
 
 impl TelegramNtgBackend {
-    /// Create a live backend bound to the configured assistant MTProto clients (and optional bot client for auto-join).
     pub fn new(bot: Option<Client>, assistants: Vec<Client>) -> AppResult<Self> {
         if assistants.is_empty() {
             return Err(AppError::config(
@@ -60,7 +59,7 @@ impl TelegramNtgBackend {
         })
     }
 
-    /// Attach a shared bot [`PeerRef`] cache so auto-join can look up private supergroups without cold access hashes.
+    /// Share the bot's [`PeerRef`] cache so auto-join can address private supergroups.
     pub fn with_bot_peer_refs(mut self, refs: Arc<RwLock<HashMap<i64, PeerRef>>>) -> Self {
         self.bot_peer_refs = Some(refs);
         self
@@ -309,7 +308,7 @@ impl TelegramNtgBackend {
         )
         .await?;
 
-        // Re-check / establish under the per-chat OwnedMutexGuard; on joinable error retry once.
+        // Re-check under the per-chat guard; retry once on joinable error.
         match self
             .establish_call_session(assistant, guard, chat_id, has_video, &input_call)
             .await
@@ -519,7 +518,7 @@ impl CallBackend for TelegramNtgBackend {
                 .await
                 .ok()?;
             let tl::enums::phone::GroupParticipants::Participants(p) = res;
-            // Exclude the assistant account itself from non-bot listener count when present.
+            // Exclude the assistant account from listener count.
             let others = p
                 .participants
                 .iter()

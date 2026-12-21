@@ -12,31 +12,25 @@ use tokio::time::timeout;
 
 use crate::error::{AppError, AppResult};
 
-/// Sample rate required by Telegram / `ntgcalls` audio capture.
 pub const PCM_SAMPLE_RATE: u32 = 48_000;
-/// Stereo channel count.
 pub const PCM_CHANNELS: u8 = 2;
-/// Frame duration in milliseconds (matches `ntgcalls` `AudioSink::frame_time` of 10 ms).
+/// Matches `ntgcalls` `AudioSink::frame_time` (10 ms).
 pub const PCM_FRAME_MS: u64 = 10;
-/// Bytes per 10 ms frame of 48 kHz stereo signed 16-bit PCM (`48000 * 2 * 2 * 10 / 1000`).
+/// `48000 Hz * 2 ch * 2 B * 10 ms`.
 pub const PCM_FRAME_BYTES: usize = 1920;
-/// Target width for `/vplay` video frames.
 pub const VIDEO_WIDTH: i16 = 1280;
-/// Target height for `/vplay` video frames.
 pub const VIDEO_HEIGHT: i16 = 720;
-/// Target FPS for `/vplay` video frames.
 pub const VIDEO_FPS: u8 = 30;
-/// Bytes per raw YUV420p frame (`1280 * 720 * 3 / 2`).
+/// `1280 * 720 * 3 / 2` bytes per YUV420p frame.
 pub const VIDEO_YUV_FRAME_BYTES: usize = (1280 * 720 * 3) / 2;
 
-/// Managed `ffmpeg` child process streaming decoded raw frames over stdout, killed on drop.
+/// Managed `ffmpeg` child streaming raw frames over stdout (killed on drop).
 pub struct FfmpegProcess {
     pub(crate) child: Child,
     stdout: BufReader<ChildStdout>,
 }
 
 impl FfmpegProcess {
-    /// Start `ffmpeg` decoding audio to raw 48 kHz stereo 16-bit PCM.
     pub fn open_audio(ffmpeg_bin: &Path, input_path: &Path, seek_secs: u64) -> AppResult<Self> {
         let extra = [
             "-vn",
@@ -52,7 +46,6 @@ impl FfmpegProcess {
         spawn_ffmpeg_pipe(ffmpeg_bin, input_path, seek_secs, &extra)
     }
 
-    /// Start `ffmpeg` decoding video to raw 720p YUV420p frames.
     pub fn open_video(ffmpeg_bin: &Path, input_path: &Path, seek_secs: u64) -> AppResult<Self> {
         let extra = [
             "-an",
@@ -68,7 +61,7 @@ impl FfmpegProcess {
         spawn_ffmpeg_pipe(ffmpeg_bin, input_path, seek_secs, &extra)
     }
 
-    /// Read up to `buf.len()` bytes of raw output with a timeout, returning `Ok(None)` at clean EOF.
+    /// Read up to `buf.len()` bytes with a timeout; returns `Ok(None)` on EOF.
     pub async fn read_frame(
         &mut self,
         buf: &mut [u8],
@@ -91,7 +84,7 @@ impl FfmpegProcess {
         }
     }
 
-    /// Terminate the `ffmpeg` child immediately and wait for exit so no zombie process remains.
+    /// Kill and reap the child process immediately.
     pub async fn stop(mut self) -> AppResult<()> {
         let _ = self.child.start_kill();
         let _ = timeout(Duration::from_secs(3), self.child.wait()).await;
@@ -106,7 +99,6 @@ impl Drop for FfmpegProcess {
     }
 }
 
-// Shared subprocess builder for audio PCM and video YUV420p pipes.
 fn spawn_ffmpeg_pipe(
     ffmpeg_bin: &Path,
     input_path: &Path,

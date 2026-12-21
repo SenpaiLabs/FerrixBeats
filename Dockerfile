@@ -43,10 +43,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 
-COPY scripts/fetch-binaries.sh /tmp/fetch-binaries.sh
-RUN chmod +x /tmp/fetch-binaries.sh \
-    && /tmp/fetch-binaries.sh /usr/local/bin \
-    && rm -f /tmp/fetch-binaries.sh
+COPY install.sh /tmp/install.sh
+RUN chmod +x /tmp/install.sh \
+    && /tmp/install.sh /usr/local/bin \
+    && rm -f /tmp/install.sh
 
 COPY --from=builder /usr/local/bin/ferrix-beats /usr/local/bin/ferrix-beats
 COPY locales ./locales

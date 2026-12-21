@@ -19,7 +19,7 @@ use crate::media::cookies::run_command_timeout;
 
 const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Verified runtime resources produced by startup preflight checks.
+/// Verified resources produced by startup preflight checks.
 pub struct PreflightReady {
     pub cfg: Config,
     pub ytdlp_bin: PathBuf,
@@ -28,7 +28,6 @@ pub struct PreflightReady {
     pub connected: ConnectedTelegram,
 }
 
-/// Single check result displayed in the startup self-check list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CheckItem {
     pub name: String,
@@ -37,7 +36,7 @@ pub struct CheckItem {
     pub fix_hint: Option<String>,
 }
 
-/// Consolidated non-secret startup self-check report.
+/// Non-secret startup self-check report.
 #[derive(Debug, Default, Clone)]
 pub struct StartupCheckReport {
     pub items: Vec<CheckItem>,
@@ -73,7 +72,7 @@ impl StartupCheckReport {
         self.items.iter().all(|item| item.ok)
     }
 
-    /// Format the checklist as plain human-readable text without exposing any secrets.
+    /// Render checklist text without exposing any secrets.
     pub fn format_report(&self) -> String {
         let mut out = String::from("Ferrix Beats Startup Self-Check:\n");
         for item in &self.items {
@@ -144,7 +143,7 @@ fn record_session_format_checks(sessions: &[String], report: &mut StartupCheckRe
     }
 }
 
-/// Probe a media tool binary (`--version` or `-version`) with a timeout and `kill_on_drop`.
+/// Probe a binary (`--version` / `-version`) with timeout and `kill_on_drop`.
 pub async fn probe_binary(bin: &Path, arg: &str, label: &str) -> Result<String, String> {
     let mut cmd = Command::new(bin);
     cmd.arg(arg)
@@ -168,7 +167,6 @@ pub async fn probe_binary(bin: &Path, arg: &str, label: &str) -> Result<String, 
     Ok(format!("{label} ({ver})"))
 }
 
-/// Check `yt-dlp` and `ffmpeg` availability and execution, recording results into `report`.
 pub async fn check_media_binaries(
     cfg: &Config,
     http: &HttpClient,

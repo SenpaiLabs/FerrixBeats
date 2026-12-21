@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Installs pinned yt-dlp and ffmpeg binaries for Docker and Linux VPS deployments.
-# Usage: ./scripts/fetch-binaries.sh [target_dir]
+# Usage: ./install.sh [target_dir]
 
 TARGET_DIR="${1:-/usr/local/bin}"
 YTDLP_VERSION="2026.12.06"

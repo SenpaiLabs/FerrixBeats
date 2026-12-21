@@ -5,50 +5,35 @@
 use grammers_mtsender::InvocationError;
 use thiserror::Error;
 
-/// Shared application result type.
 pub type AppResult<T> = std::result::Result<T, AppError>;
 
-/// Unified error type for Ferrix Beats.
+/// Unified error type for `ferrix-beats`.
 #[derive(Debug, Error)]
 pub enum AppError {
-    /// Missing or invalid startup configuration key.
     #[error("configuration error for `{key}`: {reason}")]
-    Config {
-        /// Environment variable or TOML key that failed validation.
-        key: String,
-        /// Explanation of why the configuration value is invalid.
-        reason: String,
-    },
+    Config { key: String, reason: String },
 
-    /// Filesystem or process I/O error.
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
 
-    /// TOML parsing error when loading `config.toml`.
     #[error("TOML parse error: {0}")]
     Toml(#[from] toml::de::Error),
 
-    /// JSON parsing error for locales or yt-dlp metadata.
     #[error("JSON parse error: {0}")]
     Json(#[from] serde_json::Error),
 
-    /// URL parsing error for configured links.
     #[error("URL parse error: {0}")]
     Url(#[from] url::ParseError),
 
-    /// HTTP request failure (binary download, cookies fetch, thumbnail fetch).
     #[error("HTTP error: {0}")]
     Http(#[from] reqwest::Error),
 
-    /// MongoDB driver error.
     #[error("database error: {0}")]
     Database(#[from] mongodb::error::Error),
 
-    /// BSON serialization error before database write.
     #[error("database serialization error: {0}")]
     Bson(#[from] mongodb::bson::ser::Error),
 
-    /// Telegram MTProto client or RPC error.
     #[error("telegram error: {0}")]
     Telegram(String),
 
@@ -56,31 +41,27 @@ pub enum AppError {
     #[error("telegram RPC error: {0}")]
     TelegramRpc(#[from] grammers_mtsender::RpcError),
 
-    /// Media fetching, decoding, or binary installation error.
+    #[error("{0}")]
+    InvalidInput(String),
+
     #[error("media error: {0}")]
     Media(String),
 
-    /// Native voice call library (ntgcalls C/C++ FFI) error.
     #[error("voice call FFI error: {0}")]
     Ffi(String),
 
-    /// Locale loading error.
     #[error("locale error: {0}")]
     Locale(String),
 
-    /// Configured queue, duration, or playlist limit exceeded.
     #[error("limit exceeded: {0}")]
     LimitExceeded(String),
 
-    /// Subprocess or async operation exceeded its timeout.
     #[error("timeout: {0}")]
     Timeout(String),
 
-    /// Caller lacks required role.
     #[error("permission denied")]
     PermissionDenied,
 
-    /// Caller or chat is blacklisted.
     #[error("blacklisted")]
     Blacklisted,
 }
@@ -95,7 +76,7 @@ impl From<InvocationError> for AppError {
 }
 
 impl AppError {
-    /// Return Telegram's requested `FLOOD_WAIT` / `FLOOD_PREMIUM_WAIT` duration in seconds, if applicable.
+    /// Telegram `FLOOD_WAIT` / `FLOOD_PREMIUM_WAIT` delay in seconds, if applicable.
     pub fn flood_wait_secs(&self) -> Option<u32> {
         let Self::TelegramRpc(rpc) = self else {
             return None;
@@ -107,7 +88,6 @@ impl AppError {
         }
     }
 
-    /// Construct a configuration error naming the failing key.
     pub fn config(key: impl Into<String>, reason: impl Into<String>) -> Self {
         Self::Config {
             key: key.into(),
@@ -115,7 +95,7 @@ impl AppError {
         }
     }
 
-    /// Return a safe, user-facing message that never exposes secrets or connection URIs.
+    /// Redacted message safe to send to users (never leaks secrets or URIs).
     pub fn user_message(&self) -> String {
         match self {
             Self::Config { key, reason } => {
@@ -146,6 +126,7 @@ impl AppError {
                 code => format!("Telegram rejected the request ({code})."),
             },
             Self::Telegram(_) => "A Telegram connection/API call failed.".to_string(),
+            Self::InvalidInput(msg) => msg.clone(),
             Self::Media(msg) => format!("Media error: {msg}"),
             Self::Ffi(msg) => format!("Voice call error: {msg}"),
             Self::Locale(msg) => format!("Locale error: {msg}"),

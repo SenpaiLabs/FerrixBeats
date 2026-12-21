@@ -22,17 +22,16 @@ use crate::player::{self, Player, PlayerDeps};
 
 const MAX_CACHED_KNOWN_TARGETS: usize = 20_000;
 
-/// Shared application state passed across router, commands, callbacks, and background tasks.
 #[derive(Clone)]
 pub struct AppState {
     pub config: Config,
     pub repo: Arc<dyn BotRepo>,
     pub i18n: I18n,
     pub responder: Arc<dyn ChatResponder>,
-    /// Bot username without leading `@`, used to strip `/cmd@BotName` suffixes.
+    /// Without leading `@`; used to strip `/cmd@BotName`.
     pub bot_username: String,
     pub started_at: Instant,
-    /// Per-chat `Mutex<Player>` map (one lock per chat, never one global lock).
+    /// One lock per chat (never a single global player lock).
     pub players: Arc<RwLock<HashMap<i64, Arc<Mutex<Player>>>>>,
     pub file_refs: Arc<FileRefCounter>,
     pub http: HttpClient,
@@ -40,22 +39,21 @@ pub struct AppState {
     pub ffmpeg_bin: PathBuf,
     pub call_backend: Arc<dyn CallBackend>,
     pub storage_channel: Option<Arc<dyn StorageChannel>>,
-    /// Channel receiving `(chat_id, generation)` notifications when a stream finishes.
+    /// Receives `(chat_id, generation)` when a stream finishes.
     pub finished_tx: mpsc::UnboundedSender<(i64, u64)>,
     pub tracker: TaskTracker,
     pub shutdown: CancellationToken,
-    /// Flag set by `/restart` so `main` re-execs after draining tasks.
+    /// Signals `main` to re-exec after draining tasks (`/restart`).
     pub restart_requested: Arc<AtomicBool>,
-    /// Persistent `sysinfo::System` handle so `/status` computes live CPU usage over a baseline.
+    /// Reused across `/status` calls so CPU usage compares against a prior baseline.
     pub sys: Arc<std::sync::Mutex<Option<sysinfo::System>>>,
-    /// Bounded in-memory set of chat/user IDs already persisted to `known_targets`.
+    /// Bounded cache of IDs already persisted to `known_targets`.
     pub known_targets_cache: Arc<RwLock<HashSet<i64>>>,
-    /// Shared concurrency limiter bounding simultaneous `yt-dlp` probe/download subprocesses.
+    /// Bounds concurrent `yt-dlp` probe/download subprocesses.
     pub ytdlp_semaphore: Arc<Semaphore>,
 }
 
 impl AppState {
-    /// Construct shared state with resolved binaries, call backend, and task tracker.
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         config: Config,
@@ -100,7 +98,6 @@ impl AppState {
         }
     }
 
-    /// Acquire one `yt-dlp` subprocess concurrency permit.
     pub async fn acquire_ytdlp_permit(&self) -> AppResult<SemaphorePermit<'_>> {
         self.ytdlp_semaphore
             .acquire()
@@ -108,12 +105,12 @@ impl AppState {
             .map_err(|_| AppError::Media("yt-dlp limiter closed".to_string()))
     }
 
-    /// Look up an existing per-chat [`Player`] without inserting an idle entry for read/control calls.
+    /// Look up an existing [`Player`] without allocating an idle entry.
     pub async fn existing_player(&self, chat_id: i64) -> Option<Arc<Mutex<Player>>> {
         self.players.read().await.get(&chat_id).cloned()
     }
 
-    /// Look up an active per-chat [`Player`] or return `"nothing is currently playing"`.
+    /// Look up an active [`Player`] or return `"nothing is currently playing"`.
     pub async fn require_player(
         &self,
         chat_id: i64,
@@ -123,7 +120,7 @@ impl AppState {
         })
     }
 
-    /// Return or initialize the per-chat [`Player`] lock without holding the map lock across awaits.
+    /// Get or insert the per-chat [`Player`] without holding the map lock across awaits.
     pub async fn player_for(&self, chat_id: i64) -> Arc<Mutex<Player>> {
         if let Some(existing) = self.players.read().await.get(&chat_id).cloned() {
             return existing;
@@ -136,7 +133,6 @@ impl AppState {
         )
     }
 
-    /// Return [`PlayerDeps`] for invoking player lifecycle operations.
     pub fn player_deps(&self) -> PlayerDeps {
         PlayerDeps {
             ffmpeg_bin: self.ffmpeg_bin.clone(),
@@ -148,7 +144,7 @@ impl AppState {
         }
     }
 
-    /// Return `(chat_id, current_title)` pairs for every active voice chat player.
+    /// `(chat_id, current_title)` for every chat currently playing.
     pub async fn active_playing_chats(&self) -> Vec<(i64, String)> {
         let entries: Vec<(i64, Arc<Mutex<Player>>)> = {
             let map = self.players.read().await;
@@ -164,7 +160,7 @@ impl AppState {
         active
     }
 
-    /// Stop every active player cleanly without holding the players map lock across awaits.
+    /// Stop all active players without holding the map lock across awaits.
     pub async fn stop_all_players(&self) {
         let players: Vec<Arc<Mutex<Player>>> = {
             let map = self.players.read().await;
@@ -176,7 +172,7 @@ impl AppState {
         }
     }
 
-    /// Record `target_id` in memory once and return `true` if DB persistence should run.
+    /// Claim `target_id` in cache; returns `true` when DB persistence should run.
     pub async fn claim_known_target(&self, target_id: i64) -> bool {
         if self.known_targets_cache.read().await.contains(&target_id) {
             return false;
@@ -192,19 +188,17 @@ impl AppState {
         true
     }
 
-    /// Remove `target_id` from the in-memory target cache so a failed write can retry later.
+    /// Release a failed claim so a later update can retry DB persistence.
     pub async fn unclaim_known_target(&self, target_id: i64) {
         self.known_targets_cache.write().await.remove(&target_id);
     }
 
-    /// Fetch persisted settings for `chat_id` using the configured default language.
     pub async fn chat_settings(&self, chat_id: i64) -> AppResult<crate::models::ChatSettings> {
         self.repo
             .get_chat_settings(chat_id, &self.config.default_lang)
             .await
     }
 
-    /// Format elapsed bot uptime cleanly without an external crate.
     pub fn uptime_string(&self) -> String {
         let mut rem = self.started_at.elapsed().as_secs();
         let days = rem / 86_400;

@@ -14,11 +14,9 @@ use crate::error::{AppError, AppResult};
 use crate::media::cookies::{refresh_cookies, COOKIES_FILE};
 use crate::models::{BlacklistTargetKind, BroadcastTargetKind};
 
-use super::{
-    join_or_none, parse_numeric_user_id, reply_user_id_change, require_caller, CommandArgs,
-};
+use super::{join_or_none, reply_user_id_change, require_caller, CommandArgs};
 
-/// Shared list/add/remove handler for chat-scoped `auth` and global `sudo` commands.
+/// Shared add/remove/list handler for `auth` (chat-scoped) and `sudo` (global).
 async fn handle_user_list_cmd(
     cmd: CommandArgs<'_>,
     level: PermissionLevel,
@@ -40,7 +38,9 @@ async fn handle_user_list_cmd(
         return cmd.reply(keys.0, &[("items", &items)]).await;
     }
     if cmd.name == add_cmd || cmd.name == remove_cmd {
-        let user_id = parse_numeric_user_id(cmd.args)?;
+        let user_id: i64 = cmd.args.trim().parse().map_err(|_| {
+            AppError::InvalidInput(format!("Usage: /{} <numeric_user_id>", cmd.name))
+        })?;
         let key = match (chat_scoped, cmd.name == add_cmd) {
             (true, true) => {
                 cmd.state.repo.add_auth_user(chat_id, user_id).await?;
@@ -64,7 +64,7 @@ async fn handle_user_list_cmd(
     Ok(())
 }
 
-/// Handle `/auth`, `/unauth`, and `/authusers`: manages non-admin authorised users per chat.
+/// `/auth`, `/unauth`, `/authusers` — manage per-chat authorised non-admins.
 pub async fn handle_auth(cmd: CommandArgs<'_>) -> AppResult<()> {
     handle_user_list_cmd(
         cmd,
@@ -78,7 +78,7 @@ pub async fn handle_auth(cmd: CommandArgs<'_>) -> AppResult<()> {
     .await
 }
 
-/// Handle `/addsudo`, `/delsudo`, and `/sudolist` (owner only).
+/// `/addsudo`, `/delsudo`, `/sudolist` (owner only).
 pub async fn handle_sudo(cmd: CommandArgs<'_>) -> AppResult<()> {
     handle_user_list_cmd(
         cmd,
@@ -92,11 +92,11 @@ pub async fn handle_sudo(cmd: CommandArgs<'_>) -> AppResult<()> {
     .await
 }
 
-/// Handle `/blacklist` and `/unblacklist`: blocks or unblocks a user ID or chat ID.
+/// `/blacklist`, `/unblacklist` — block or unblock a user or chat ID.
 pub async fn handle_blacklist(cmd: CommandArgs<'_>) -> AppResult<()> {
     require_caller(&cmd, PermissionLevel::Sudo).await?;
 
-    let (kind, target_id) = parse_blacklist_target(cmd.args)?;
+    let (kind, target_id) = parse_blacklist_target(cmd.name, cmd.args)?;
     let key = if cmd.name == "blacklist" {
         cmd.state.repo.add_blacklist(kind, target_id).await?;
         "blacklist_added"
@@ -114,7 +114,8 @@ pub async fn handle_blacklist(cmd: CommandArgs<'_>) -> AppResult<()> {
         .await
 }
 
-fn parse_blacklist_target(args: &str) -> AppResult<(BlacklistTargetKind, i64)> {
+fn parse_blacklist_target(cmd_name: &str, args: &str) -> AppResult<(BlacklistTargetKind, i64)> {
+    let usage = || AppError::InvalidInput(format!("Usage: /{cmd_name} [user|chat] <id>"));
     let tokens: Vec<&str> = args.split_whitespace().collect();
     let (explicit_kind, id_str) = match tokens.as_slice() {
         [id_str] => (None, *id_str),
@@ -122,21 +123,13 @@ fn parse_blacklist_target(args: &str) -> AppResult<(BlacklistTargetKind, i64)> {
             let kind = match kind_str.to_ascii_lowercase().as_str() {
                 "user" | "u" => BlacklistTargetKind::User,
                 "chat" | "group" | "c" => BlacklistTargetKind::Chat,
-                _ => {
-                    return Err(AppError::Media(
-                        "Usage: /blacklist [user|chat] <id>".to_string(),
-                    ))
-                }
+                _ => return Err(usage()),
             };
             (Some(kind), *id_str)
         }
-        _ => {
-            return Err(AppError::Media(
-                "Usage: /blacklist [user|chat] <id>".to_string(),
-            ))
-        }
+        _ => return Err(usage()),
     };
-    let id = parse_numeric_user_id(id_str)?;
+    let id: i64 = id_str.trim().parse().map_err(|_| usage())?;
     let kind = explicit_kind.unwrap_or(if id < 0 {
         BlacklistTargetKind::Chat
     } else {
@@ -145,7 +138,7 @@ fn parse_blacklist_target(args: &str) -> AppResult<(BlacklistTargetKind, i64)> {
     Ok((kind, id))
 }
 
-/// Handle `/activevc`: lists every chat currently streaming from in-memory player state.
+/// `/activevc` — list chats currently streaming.
 pub async fn handle_active_calls(cmd: CommandArgs<'_>) -> AppResult<()> {
     require_caller(&cmd, PermissionLevel::Sudo).await?;
 
@@ -178,7 +171,7 @@ enum DeliveryOutcome {
 fn parse_broadcast_args(args: &str) -> AppResult<(BroadcastMode, &str)> {
     let trimmed = args.trim();
     if trimmed.is_empty() {
-        return Err(AppError::Media(
+        return Err(AppError::InvalidInput(
             "Usage: /broadcast [both|groups|users] <message>".to_string(),
         ));
     }
@@ -193,7 +186,7 @@ fn parse_broadcast_args(args: &str) -> AppResult<(BroadcastMode, &str)> {
     }
 }
 
-/// Handle `/broadcast` (owner and sudo): throttled delivery with typed RPC flood-wait backoff and dead-chat cleanup.
+/// `/broadcast` (owner/sudo) — throttled fan-out with flood-wait backoff and dead-target pruning.
 pub async fn handle_broadcast(cmd: CommandArgs<'_>) -> AppResult<()> {
     require_caller(&cmd, PermissionLevel::Sudo).await?;
 
@@ -282,7 +275,7 @@ fn is_dead_target(err: &AppError) -> bool {
     .any(|code| rpc.is(code))
 }
 
-/// Handle `/eval` (owner only, disabled unless `config.enable_eval` is explicitly `true`).
+/// `/eval` (owner only; requires `config.enable_eval = true`).
 pub async fn handle_eval(cmd: CommandArgs<'_>) -> AppResult<()> {
     require_caller(&cmd, PermissionLevel::Owner).await?;
 
@@ -290,7 +283,7 @@ pub async fn handle_eval(cmd: CommandArgs<'_>) -> AppResult<()> {
         return cmd.reply("eval_disabled", &[]).await;
     }
 
-    // Read-only runtime inspector without shell execution so command injection is impossible.
+    // Read-only inspector; never spawns a shell.
     let expr = cmd.args.trim().to_ascii_lowercase();
     let output = match expr.as_str() {
         "players" => {
@@ -310,7 +303,7 @@ pub async fn handle_eval(cmd: CommandArgs<'_>) -> AppResult<()> {
         .map(|_| ())
 }
 
-/// Handle `/restart` (owner and sudo): stops all active streams, refreshes cookies, then initiates clean restart.
+/// `/restart` (owner/sudo) — stop active streams, refresh cookies, and trigger re-exec.
 pub async fn handle_restart(cmd: CommandArgs<'_>) -> AppResult<()> {
     require_caller(&cmd, PermissionLevel::Sudo).await?;
 

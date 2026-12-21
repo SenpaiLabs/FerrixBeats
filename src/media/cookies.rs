@@ -14,10 +14,9 @@ use url::Url;
 use crate::error::{AppError, AppResult};
 use crate::media::files::{read_bounded_bytes, write_private_file};
 
-/// Default path for `yt-dlp` Netscape cookies file.
 pub const COOKIES_FILE: &str = "cookies.txt";
 
-/// Rewrite known paste viewer URLs (Batbin/Pastebin) to their raw text endpoints.
+/// Rewrite Batbin/Pastebin viewer URLs to their raw endpoints.
 pub fn normalize_cookie_url(url: &Url) -> Url {
     let mut normalized = url.clone();
     let host = normalized.host_str().unwrap_or("").to_ascii_lowercase();
@@ -33,7 +32,7 @@ pub fn normalize_cookie_url(url: &Url) -> Url {
     normalized
 }
 
-/// Validate that downloaded cookie bytes look like Netscape cookie text rather than an HTML page.
+/// Verify downloaded bytes look like Netscape cookie text (not an HTML error page).
 pub fn validate_netscape_cookies(bytes: &[u8]) -> AppResult<()> {
     let text = std::str::from_utf8(bytes)
         .map_err(|_| AppError::Media("COOKIE_URL response is not valid UTF-8 text".to_string()))?;
@@ -57,7 +56,7 @@ pub fn validate_netscape_cookies(bytes: &[u8]) -> AppResult<()> {
     Ok(())
 }
 
-/// Download `cookies.txt` from `COOKIE_URL` into `dest` when configured, never logging URL or body.
+/// Fetch `cookies.txt` from `COOKIE_URL` into `dest` without logging URL or body.
 pub async fn refresh_cookies(
     cookie_url: Option<&Url>,
     http: &HttpClient,
@@ -84,7 +83,6 @@ pub async fn refresh_cookies(
     Ok(true)
 }
 
-/// Append `--cookies <path>` args when a cookies file exists.
 pub(super) fn append_cookie_args(args: &mut Vec<String>, cookies_path: &Path) {
     if cookies_path.is_file() {
         args.push("--cookies".to_string());
@@ -92,7 +90,6 @@ pub(super) fn append_cookie_args(args: &mut Vec<String>, cookies_path: &Path) {
     }
 }
 
-/// Run a `Command` with discrete args, timeout, and `kill_on_drop`.
 pub(crate) async fn run_command_timeout(
     cmd: &mut Command,
     limit: Duration,

@@ -21,13 +21,12 @@ enum AdvanceStep {
     End(i64, Option<StoppedSession>),
 }
 
-/// Skip the active track and immediately start the next queued track (or leave the call).
 pub async fn skip(player: &Arc<Mutex<Player>>, deps: &PlayerDeps) -> AppResult<AdvanceOutcome> {
     let (outcome, _) = advance_internal(player, deps, None, false).await?;
     Ok(outcome)
 }
 
-/// Advance playback when a stream naturally finishes `generation`, honoring `loop_remaining`.
+/// Advance playback after `generation` finishes naturally, honoring `loop_remaining`.
 pub async fn on_track_finished(
     player: &Arc<Mutex<Player>>,
     deps: &PlayerDeps,
@@ -37,7 +36,7 @@ pub async fn on_track_finished(
     Ok(outcome)
 }
 
-/// Advance playback on natural track finish, also returning the ended [`Track`] read under lock.
+/// Advance playback on natural finish and return the ended [`Track`] read under lock.
 pub async fn on_track_finished_detail(
     player: &Arc<Mutex<Player>>,
     deps: &PlayerDeps,

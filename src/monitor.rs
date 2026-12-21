@@ -54,7 +54,7 @@ async fn handle_finished_track(
     prune_finish_lock(&locks, chat_id, chat_lock).await;
 }
 
-/// Process `(chat_id, gen_id)` stream completion events with per-chat serialization until shutdown.
+/// Process `(chat_id, gen_id)` stream-finish events serialized per chat until shutdown.
 pub async fn run_finished_loop(state: AppState, mut rx: mpsc::UnboundedReceiver<(i64, u64)>) {
     let locks: ChatFinishLocks = Arc::new(Mutex::new(HashMap::new()));
     loop {
@@ -77,7 +77,7 @@ pub async fn run_finished_loop(state: AppState, mut rx: mpsc::UnboundedReceiver<
     }
 }
 
-/// Evaluate `auto_end` (empty voice chat while playing) and `auto_leave` (idle assistant leave) across all chats.
+/// Run one pass of `auto_end` (empty VC) and `auto_leave` (idle assistant) across chats.
 pub async fn run_lifecycle_tick(state: &AppState) {
     let entries: Vec<(i64, Arc<Mutex<Player>>)> = {
         let map = state.players.read().await;
@@ -205,7 +205,6 @@ pub(crate) async fn maybe_auto_leave(
     }
 }
 
-/// Periodically run `auto_end` and `auto_leave` checks until `state.shutdown` triggers.
 pub async fn run_lifecycle_monitor(state: AppState) {
     let mut interval = tokio::time::interval(Duration::from_secs(15));
     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);

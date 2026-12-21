@@ -5,7 +5,6 @@
 use crate::config::UiConfig;
 use crate::i18n::I18n;
 
-/// Action kind for an inline keyboard button.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum InlineBtnKind {
     Callback(String),
@@ -13,7 +12,7 @@ pub enum InlineBtnKind {
     SwitchInlineCurrentChat(String),
 }
 
-/// Platform-independent inline button descriptor built inside `src/ui.rs`.
+/// Platform-independent inline button descriptor.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InlineBtn {
     pub text: String,
@@ -21,7 +20,6 @@ pub struct InlineBtn {
 }
 
 impl InlineBtn {
-    /// Create a callback button from a [`UiAction`].
     pub(crate) fn action(text: impl Into<String>, action: UiAction) -> Self {
         Self {
             text: text.into(),
@@ -29,7 +27,6 @@ impl InlineBtn {
         }
     }
 
-    /// Create an external URL button.
     pub(crate) fn url(text: impl Into<String>, url: impl Into<String>) -> Self {
         Self {
             text: text.into(),
@@ -37,7 +34,6 @@ impl InlineBtn {
         }
     }
 
-    /// Create a switch-to-inline button in the current chat.
     pub(crate) fn switch_inline(text: impl Into<String>, query: impl Into<String>) -> Self {
         Self {
             text: text.into(),
@@ -46,7 +42,7 @@ impl InlineBtn {
     }
 }
 
-/// Typed inline callback actions shared across `src/ui` builders and `src/bot/callbacks.rs`.
+/// Typed callback payloads shared between `ui.rs` and `bot/callbacks.rs`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UiAction {
     Close,
@@ -60,7 +56,6 @@ pub enum UiAction {
 }
 
 impl UiAction {
-    /// Encode action into Telegram callback payload bytes/string.
     pub fn encode(&self) -> String {
         match self {
             Self::Close => "ui:close".to_string(),
@@ -74,7 +69,6 @@ impl UiAction {
         }
     }
 
-    /// Parse a callback query payload produced by [`UiAction::encode`].
     pub fn parse(data: &str) -> Option<Self> {
         if data == "ui:close" {
             return Some(Self::Close);
@@ -100,12 +94,11 @@ impl UiAction {
     }
 }
 
-/// Shared Close button used across keyboards.
 pub fn close_button(i18n: &I18n, lang: &str) -> InlineBtn {
     InlineBtn::action(i18n.t(lang, "btn_close", &[]), UiAction::Close)
 }
 
-/// Normalize `@username` or `https://...` Telegram links for URL buttons.
+/// Normalize `@username` or `https://...` links for URL buttons.
 pub fn normalize_telegram_link(raw: &str) -> String {
     if let Some(username) = raw.strip_prefix('@') {
         format!("https://t.me/{username}")
@@ -114,7 +107,6 @@ pub fn normalize_telegram_link(raw: &str) -> String {
     }
 }
 
-/// Shared support, updates, and optional `source_code` rows for `/start` and `/help`.
 pub(crate) fn support_and_source_rows(
     i18n: &I18n,
     lang: &str,
@@ -146,19 +138,16 @@ pub(crate) fn support_and_source_rows(
     rows
 }
 
-/// Build the `/start` inline keyboard from `[ui]` links in config.
 pub fn start_buttons(i18n: &I18n, lang: &str, ui: &UiConfig) -> Vec<Vec<InlineBtn>> {
     support_and_source_rows(i18n, lang, ui)
 }
 
-/// Build the `/help` inline keyboard with support links, optional source code link, and Close.
 pub fn help_buttons(i18n: &I18n, lang: &str, ui: &UiConfig) -> Vec<Vec<InlineBtn>> {
     let mut rows = support_and_source_rows(i18n, lang, ui);
     rows.push(vec![close_button(i18n, lang)]);
     rows
 }
 
-/// Build inline search result action buttons (`Open Link`, `Search Again`).
 pub fn inline_search_buttons(
     i18n: &I18n,
     lang: &str,
@@ -174,7 +163,7 @@ pub fn inline_search_buttons(
     ]]
 }
 
-/// Build the 2-column language selector keyboard from all loaded locales.
+/// 2-column selector built from all loaded locales.
 pub fn language_buttons(i18n: &I18n) -> Vec<Vec<InlineBtn>> {
     i18n.available_languages()
         .chunks(2)
@@ -188,7 +177,7 @@ pub fn language_buttons(i18n: &I18n) -> Vec<Vec<InlineBtn>> {
         .collect()
 }
 
-/// Build the compact 5-symbol Now Playing playback control row.
+/// Compact 5-symbol playback control row (no Close button).
 pub fn player_controls() -> Vec<Vec<InlineBtn>> {
     vec![vec![
         InlineBtn::action("II", UiAction::PlayerPause),
@@ -199,7 +188,7 @@ pub fn player_controls() -> Vec<Vec<InlineBtn>> {
     ]]
 }
 
-/// Build localized queue pagination (`Prev` / `Next`) and `Close` buttons.
+/// Paginated `Prev`/`Next` and `Close` buttons for `/queue`.
 pub fn queue_page_buttons(
     i18n: &I18n,
     lang: &str,

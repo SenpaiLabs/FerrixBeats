@@ -16,7 +16,7 @@ use crate::bot::{
     check_permission_with, send_localized_reply, send_localized_with_lang, CallerContext,
     PermissionLevel,
 };
-use crate::error::{AppError, AppResult};
+use crate::error::AppResult;
 use crate::state::AppState;
 use crate::ui::InlineBtn;
 
@@ -80,12 +80,6 @@ impl CommandArgs<'_> {
         )
         .await
     }
-}
-
-pub fn parse_numeric_user_id(raw: &str) -> AppResult<i64> {
-    raw.trim()
-        .parse()
-        .map_err(|_| AppError::Media("Provide a numeric Telegram user ID.".to_string()))
 }
 
 pub(super) fn join_or_none<T: ToString>(items: impl IntoIterator<Item = T>) -> String {

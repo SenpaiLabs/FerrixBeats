@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use image::imageops::FilterType;
 use image::{DynamicImage, ImageFormat, Rgba, RgbaImage};
 use reqwest::Client as HttpClient;
+use tracing::warn;
 use url::Url;
 
 use crate::config::MediaSource;
@@ -20,7 +21,7 @@ use crate::media::files::{bounded_insert, next_unique_suffix, read_bounded_bytes
 const MAX_REMOTE_IMAGE_BYTES: usize = 10 * 1024 * 1024;
 const MAX_CACHED_REMOTE_IMAGES: usize = 16;
 const NEGATIVE_IMAGE_TTL: Duration = Duration::from_secs(300);
-const UI_IMAGE_TIMEOUT: Duration = Duration::from_secs(3);
+const UI_IMAGE_TIMEOUT: Duration = Duration::from_secs(8);
 
 pub(crate) enum CachedRemoteImage {
     Hit(Vec<u8>),
@@ -44,7 +45,7 @@ pub fn normalize_telegram_photo(bytes: Vec<u8>) -> Option<(&'static str, Vec<u8>
     }
 }
 
-/// Fetch image bytes from a [`MediaSource`], resolving `ibb.co` HTML viewer pages and caching static URLs.
+/// Fetch image bytes, resolving `ibb.co` viewer pages and caching static URLs.
 pub async fn fetch_media_source_bytes(http: &HttpClient, source: &MediaSource) -> Option<Vec<u8>> {
     match source {
         MediaSource::Local(path) => tokio::fs::read(path).await.ok(),
@@ -52,7 +53,7 @@ pub async fn fetch_media_source_bytes(http: &HttpClient, source: &MediaSource) -
     }
 }
 
-/// Extract a direct `og:image` or `twitter:image` URL from viewer HTML such as `ibb.co` pages.
+/// Extract `og:image` / `twitter:image` from HTML viewer pages such as `ibb.co`.
 pub fn extract_og_image_url(html: &str) -> Option<String> {
     let lower = html.to_ascii_lowercase();
     let mut search_from = 0usize;
@@ -98,7 +99,18 @@ pub(crate) async fn fetch_url_image_cached(http: &HttpClient, url: &str) -> Opti
         }
     }
 
-    let res = fetch_image_bytes(http, url).await;
+    let fetched = match tokio::time::timeout(UI_IMAGE_TIMEOUT, fetch_image_bytes(http, url)).await {
+        Ok(inner) => inner,
+        Err(_) => Err(format!("timeout after {}s", UI_IMAGE_TIMEOUT.as_secs())),
+    };
+    let res = match fetched {
+        Ok(bytes) => Some(bytes),
+        Err(reason) => {
+            let safe_url = url.split('?').next().unwrap_or(url);
+            warn!(url = safe_url, reason = %reason, "Failed to download remote image; falling back");
+            None
+        }
+    };
     if let Ok(mut guard) = cache.lock() {
         let entry = match &res {
             Some(bytes) => CachedRemoteImage::Hit(bytes.clone()),
@@ -109,35 +121,46 @@ pub(crate) async fn fetch_url_image_cached(http: &HttpClient, url: &str) -> Opti
     res
 }
 
-async fn fetch_image_bytes(http: &HttpClient, url: &str) -> Option<Vec<u8>> {
+async fn fetch_image_bytes(http: &HttpClient, url: &str) -> Result<Vec<u8>, String> {
     let raw = fetch_bounded_url(http, url).await?;
     if image::guess_format(&raw).is_ok() {
-        return Some(raw);
+        return Ok(raw);
     }
-    let html = std::str::from_utf8(&raw).ok()?;
-    let direct_url = extract_og_image_url(html)?;
-    let resolved = fetch_bounded_url(http, &direct_url).await?;
-    image::guess_format(&resolved).ok()?;
-    Some(resolved)
+    let html = std::str::from_utf8(&raw)
+        .map_err(|_| "response is neither an image nor UTF-8 HTML".to_string())?;
+    let direct_url = extract_og_image_url(html)
+        .ok_or_else(|| "no og:image/twitter:image found in HTML".to_string())?;
+    let resolved = fetch_bounded_url(http, &direct_url)
+        .await
+        .map_err(|reason| format!("resolved image: {reason}"))?;
+    image::guess_format(&resolved)
+        .map_err(|_| "resolved image: not a supported image format".to_string())?;
+    Ok(resolved)
 }
 
-async fn fetch_bounded_url(http: &HttpClient, url: &str) -> Option<Vec<u8>> {
+async fn fetch_bounded_url(http: &HttpClient, url: &str) -> Result<Vec<u8>, String> {
     let resp = http
         .get(url)
         .header(reqwest::header::USER_AGENT, "Mozilla/5.0")
         .timeout(UI_IMAGE_TIMEOUT)
         .send()
         .await
-        .ok()?;
+        .map_err(|err| {
+            if err.is_timeout() {
+                format!("timeout after {}s", UI_IMAGE_TIMEOUT.as_secs())
+            } else {
+                format!("request error: {}", err.without_url())
+            }
+        })?;
     if !resp.status().is_success() {
-        return None;
+        return Err(format!("HTTP {}", resp.status()));
     }
     read_bounded_bytes(resp, MAX_REMOTE_IMAGE_BYTES, "image")
         .await
-        .ok()
+        .map_err(|err| format!("read error: {err}"))
 }
 
-/// Generate a 1280x720 PNG thumbnail inside `downloads_dir` using track art, `default_thumb`, or gradient fallback.
+/// Render a 1280x720 PNG thumbnail in `downloads_dir` (track art, `default_thumb`, or gradient).
 pub async fn generate_thumbnail_png(
     http: &HttpClient,
     thumb_url: Option<&str>,
@@ -146,7 +169,10 @@ pub async fn generate_thumbnail_png(
     video_id: &str,
 ) -> AppResult<PathBuf> {
     let mut fetched = match thumb_url {
-        Some(url) => fetch_image_bytes(http, url).await,
+        Some(url) => tokio::time::timeout(UI_IMAGE_TIMEOUT, fetch_image_bytes(http, url))
+            .await
+            .ok()
+            .and_then(Result::ok),
         None => None,
     };
     if fetched.is_none() {
@@ -177,7 +203,7 @@ fn render_card_png(fetched: Option<&[u8]>, out_path: &Path) -> AppResult<()> {
         None => gradient_background(),
     };
 
-    // Darken bottom overlay strip so foreground card contrast remains readable.
+    // Darken bottom strip for foreground text contrast.
     for y in 620..720 {
         for x in 0..1280 {
             let p = canvas.get_pixel_mut(x, y);

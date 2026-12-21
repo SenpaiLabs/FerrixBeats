@@ -46,7 +46,7 @@ impl Drop for HandlesCleanupGuard {
     }
 }
 
-/// Connected Telegram bot client and 1..3 assistant user clients.
+/// Connected bot client and 1..=3 assistant user clients.
 #[derive(Clone)]
 pub struct TelegramClients {
     pub bot: Client,
@@ -58,13 +58,13 @@ pub struct TelegramClients {
     admin_cache: AdminCache,
 }
 
-/// Pair of connected [`TelegramClients`] and the initial bot update receiver.
+/// Connected [`TelegramClients`] paired with the bot update receiver.
 pub struct ConnectedTelegram {
     pub clients: TelegramClients,
     pub bot_updates: tokio::sync::mpsc::Receiver<grammers_session::updates::UpdatesLike>,
 }
 
-/// Spawned MTProto [`Client`] backed by an in-memory session pool.
+/// MTProto [`Client`] backed by an in-memory session pool.
 pub struct SpawnedClient {
     pub session: Arc<MemorySession>,
     pub handle: SenderPoolFatHandle,
@@ -73,7 +73,7 @@ pub struct SpawnedClient {
     pub runner_task: Option<tokio::task::JoinHandle<()>>,
 }
 
-/// Construct a [`MemorySession`] client pool, spawning the MTProto runner onto `tracker` when provided.
+/// Build a [`MemorySession`] client pool; spawns the runner onto `tracker` when provided.
 pub fn spawn_memory_client(
     api_id: i32,
     session_data: SessionData,
@@ -113,7 +113,7 @@ struct CachedBotSession {
 }
 
 fn bot_session_fingerprint(api_id: i32, bot_token: &str) -> String {
-    // 128-bit deterministic FNV-1a tag binding the cached session to API_ID + BOT_TOKEN without writing secrets.
+    // Deterministic 128-bit FNV-1a tag binds cached session to API_ID + BOT_TOKEN without storing secrets.
     let mut h1: u64 = 0xcbf29ce484222325;
     let mut h2: u64 = 0xaf63bd4c8601b7df;
     for b in api_id
@@ -153,7 +153,7 @@ pub(crate) fn save_cached_bot_session(
     write_private_file(path, &payload)
 }
 
-/// Resolve a Telegram dialog ID into a [`PeerRef`] using any authorized MTProto `client`.
+/// Resolve a Bot API dialog ID into a [`PeerRef`] via an authorized MTProto client.
 pub async fn resolve_peer_with(client: &Client, chat_id: i64) -> AppResult<PeerRef> {
     let peer_id = grammers_session::types::PeerId::from_bot_api_dialog_id(chat_id)
         .ok_or_else(|| AppError::Telegram(format!("invalid dialog id {chat_id}")))?;
@@ -165,7 +165,7 @@ pub async fn resolve_peer_with(client: &Client, chat_id: i64) -> AppResult<PeerR
 }
 
 impl TelegramClients {
-    /// Connect and verify authorization for the bot token and all configured assistant sessions.
+    /// Connect and verify auth for the bot and all configured assistant sessions.
     pub async fn connect(cfg: &Config, tracker: &TaskTracker) -> AppResult<ConnectedTelegram> {
         let cached =
             load_cached_bot_session(Path::new(BOT_SESSION_FILE), cfg.api_id, &cfg.bot_token);
@@ -228,14 +228,14 @@ impl TelegramClients {
         })
     }
 
-    /// Remember a [`PeerRef`] seen in updates so replies and media uploads can address it.
+    /// Cache a [`PeerRef`] observed in updates for later replies and uploads.
     pub async fn remember_peer(&self, peer_ref: PeerRef) {
         if let Some(dialog_id) = peer_ref.id.bot_api_dialog_id() {
             self.cache_peer_ref(dialog_id, peer_ref).await;
         }
     }
 
-    /// Share the bot's resolved [`PeerRef`] cache with other components without introducing crate cycles.
+    /// Share the bot's [`PeerRef`] cache with downstream backends.
     pub fn bot_peer_refs(&self) -> Arc<RwLock<HashMap<i64, PeerRef>>> {
         Arc::clone(&self.peer_refs)
     }
@@ -245,7 +245,7 @@ impl TelegramClients {
         bounded_insert(&mut map, MAX_CACHED_PEERS, dialog_id, peer_ref);
     }
 
-    /// Look up a cached [`PeerRef`] or ask Telegram to resolve the peer by Bot API dialog ID.
+    /// Look up a cached [`PeerRef`] or resolve it via Telegram.
     pub async fn resolve_peer_ref(&self, chat_id: i64) -> AppResult<PeerRef> {
         if let Some(cached) = self.peer_refs.read().await.get(&chat_id).copied() {
             return Ok(cached);
@@ -268,7 +268,7 @@ impl TelegramClients {
         self.photo_cache.write().await.remove(key);
     }
 
-    /// Check Telegram administrator rights for `user_id` inside `chat_id` (cached for 60s).
+    /// Check admin rights for `user_id` in `chat_id` (60s cache).
     pub async fn is_chat_admin(&self, chat_id: i64, user_id: i64) -> bool {
         let key = (chat_id, user_id);
         let now = Instant::now();

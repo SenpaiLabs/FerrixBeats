@@ -43,7 +43,7 @@ impl From<SerializableSessionData> for SessionData {
     }
 }
 
-/// Decode a user session string from JSON, base64 JSON, Telethon v1, or Pyrogram format.
+/// Decode a session string from JSON, base64 JSON, Telethon v1, or Pyrogram v1/v2.
 pub fn parse_session_string(raw: &str) -> AppResult<SessionData> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -53,7 +53,7 @@ pub fn parse_session_string(raw: &str) -> AppResult<SessionData> {
         return parse_json_session(trimmed);
     }
 
-    // Telethon StringSession starts with version char '1' followed by base64url payload.
+    // Telethon StringSession prefixes base64url payload with version byte '1'.
     if let Some(payload) = trimmed.strip_prefix('1') {
         if let Ok(bytes) = decode_b64_any(payload) {
             if let Ok(data) = parse_telethon_bytes(&bytes) {
@@ -72,13 +72,13 @@ pub fn parse_session_string(raw: &str) -> AppResult<SessionData> {
     parse_pyrogram_bytes(&bytes)
 }
 
-/// Encode a [`SessionData`] snapshot into a base64url JSON string accepted by [`parse_session_string`].
+/// Encode [`SessionData`] into base64url JSON accepted by [`parse_session_string`].
 pub fn encode_session_string(data: &SessionData) -> AppResult<String> {
     let json = serde_json::to_vec(&SerializableSessionData::from(data))?;
     Ok(URL_SAFE_NO_PAD.encode(&json))
 }
 
-/// Export state from a [`MemorySession`] into an encoded session string for `SESSION_1`..`SESSION_3`.
+/// Export a [`MemorySession`] into a session string for `SESSION_1`..`SESSION_3`.
 pub async fn export_memory_session_string(
     session: &MemorySession,
     self_peer: Option<PeerId>,

@@ -17,7 +17,7 @@ use crate::player::state::paginate_bounds;
 use crate::ui::queue_page_buttons;
 use crate::ui::{close_button, InlineBtn};
 
-/// Render `key` in a pre-resolved `lang` and send to `chat_id` without re-querying chat settings.
+/// Render `key` with `lang` and send without re-querying chat settings.
 #[allow(clippy::too_many_arguments)]
 pub async fn send_localized_with_lang(
     responder: &dyn ChatResponder,
@@ -36,7 +36,7 @@ pub async fn send_localized_with_lang(
         .map(|_| ())
 }
 
-/// Resolve the chat's language, render `key` with English fallback, and send to `chat_id`.
+/// Resolve chat language, render `key` with English fallback, and send.
 #[allow(clippy::too_many_arguments)]
 pub async fn send_localized_reply(
     responder: &dyn ChatResponder,
@@ -63,7 +63,7 @@ pub async fn send_localized_reply(
     .await
 }
 
-/// Send `primary` image (local file or HTTP URL), falling back to `fallback` and then plain text.
+/// Send `primary` image (local or HTTP), falling back to `fallback` then plain text.
 #[allow(clippy::too_many_arguments)]
 pub async fn send_image_with_fallback(
     responder: &dyn ChatResponder,
@@ -150,7 +150,6 @@ async fn try_send_source(
         }
         MediaSource::Url(url) => {
             let Some(bytes) = fetch_media_source_bytes(http, source).await else {
-                warn!(url = %url, "Failed to download remote image; falling back");
                 return false;
             };
             let Some((ext, normalized)) = normalize_telegram_photo(bytes) else {

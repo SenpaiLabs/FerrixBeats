@@ -10,7 +10,7 @@ use grammers_session::updates::UpdatesLike;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
-use tracing::{error, warn};
+use tracing::{debug, error, warn};
 
 use crate::bot::callbacks::handle_callback_query;
 use crate::bot::client::TelegramClients;
@@ -25,13 +25,12 @@ use crate::state::AppState;
 /// Parsed Telegram slash command.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ParsedCommand {
-    /// Lowercase command name without leading `/` or `@bot` suffix.
+    /// Lowercase name without leading `/` or `@bot` suffix.
     pub name: String,
-    /// Trimmed argument text after the command token.
     pub args: String,
 }
 
-/// Extract a slash command addressed to this bot (or any `/cmd` without `@other_bot`).
+/// Parse a slash command addressed to this bot (ignores `@other_bot`).
 pub fn parse_command(text: &str, bot_username: &str) -> Option<ParsedCommand> {
     let without_slash = text.trim().strip_prefix('/')?;
     let mut parts = without_slash.splitn(2, char::is_whitespace);
@@ -168,7 +167,7 @@ async fn reply_error_key(
     .await
 }
 
-/// Stream bot updates from Telegram until `shutdown` fires, spawning each handler onto `tracker`.
+/// Stream updates until `shutdown` fires, spawning each handler onto `tracker`.
 pub async fn run_bot_updates(
     state: AppState,
     clients: TelegramClients,
@@ -290,6 +289,10 @@ async fn process_message_update(
     )
     .await
     {
-        warn!(chat_id, cmd = %cmd.name, error = %err, "Command handler returned error");
+        if matches!(err, AppError::InvalidInput(_)) {
+            debug!(chat_id, cmd = %cmd.name, error = %err, "Command rejected: invalid input");
+        } else {
+            warn!(chat_id, cmd = %cmd.name, error = %err, "Command handler returned error");
+        }
     }
 }

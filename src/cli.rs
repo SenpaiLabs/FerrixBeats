@@ -23,7 +23,6 @@ use crate::contracts::ChatResponder;
 use crate::db::client::MongoConnections;
 use crate::error::AppError;
 
-/// Supported CLI modes for `ferrix-beats`.
 #[derive(Debug, PartialEq, Eq)]
 pub enum CliMode {
     RunBot,
@@ -48,7 +47,7 @@ where
     }
 }
 
-/// Run config, binary, MongoDB, Telegram, and `STORAGE_ID` checks, returning verified connections.
+/// Run preflight checks and return verified connections when all checks pass.
 pub async fn preflight_and_connect(
     toml_path: &Path,
     tracker: &TaskTracker,
@@ -194,7 +193,6 @@ pub(crate) fn describe_telegram_check_err(err: &AppError) -> String {
     }
 }
 
-/// Run the `--check` diagnostic command and return a process exit code.
 pub async fn run_check_command() -> ExitCode {
     let tracker = TaskTracker::new();
     let (report, ready) = preflight_and_connect(Path::new("config.toml"), &tracker).await;
@@ -262,7 +260,7 @@ async fn sign_in_and_export(
     Ok(export_memory_session_string(session, Some(user.id())).await?)
 }
 
-/// Interactive Telegram login wizard generating `SESSION_1=...` for `.env`.
+/// Interactive Telegram login wizard that prints `SESSION_1=...`.
 pub async fn run_gen_session() -> anyhow::Result<()> {
     let _ = dotenvy::dotenv();
     let api_id: i32 = env_or_prompt("API_ID", "API_ID: ")
@@ -293,7 +291,7 @@ pub async fn run_gen_session() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Remove stale temporary media inside `dir` while preserving `.gitkeep`.
+/// Delete stale temporary media in `dir` while preserving `.gitkeep`.
 pub fn clean_downloads_dir(dir: &Path) -> anyhow::Result<()> {
     std::fs::create_dir_all(dir)
         .with_context(|| format!("failed to create downloads dir `{}`", dir.display()))?;
@@ -312,13 +310,13 @@ pub fn clean_downloads_dir(dir: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Render a redacted user-safe message for startup/fatal `anyhow` errors.
+/// Redacted message for startup/fatal `anyhow` errors.
 pub fn format_fatal_error(err: &anyhow::Error) -> String {
     err.downcast_ref::<AppError>()
         .map_or_else(|| err.to_string(), AppError::user_message)
 }
 
-/// Deliver a best-effort startup or fatal notice to `LOGGER_ID` with a short timeout.
+/// Best-effort startup/fatal notice to `LOGGER_ID` with a short timeout.
 pub async fn send_logger_notice(responder: &dyn ChatResponder, logger_id: i64, text: String) {
     let res = tokio::time::timeout(
         std::time::Duration::from_secs(2),

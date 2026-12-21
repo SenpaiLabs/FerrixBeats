@@ -15,27 +15,24 @@ use tracing::debug;
 use crate::contracts::Track;
 use crate::error::{AppError, AppResult};
 
-/// Active playback session state for a single voice chat.
 pub struct Session {
     pub current: Track,
-    /// Shared pause flag checked immediately by the PCM streaming loop.
+    /// Checked directly by the PCM streaming loop.
     pub paused: Arc<AtomicBool>,
-    /// Number of additional repeats remaining after the current playthrough.
+    /// Extra repeats left after the current playthrough.
     pub loop_remaining: u32,
-    /// Shared playback progress in seconds (starting offset + elapsed streamed time).
+    /// Starting offset plus elapsed streamed seconds.
     pub played_secs: Arc<AtomicU64>,
-    /// Monotonic generation ID to ignore stale completion callbacks after skip/seek/stop.
+    /// Monotonic ID used to drop stale finish events after skip/seek/stop.
     pub generation: u64,
-    /// Cancellation token that stops the ffmpeg pipeline immediately.
     pub cancel: CancellationToken,
-    /// Join handle of the active streaming task so cleanup can await completion.
+    /// Awaited during cleanup so the previous ffmpeg task finishes before restart.
     pub task: Option<JoinHandle<()>>,
-    /// Consecutive `auto_end` empty-chat checks observed for this session.
+    /// Consecutive empty-VC checks observed for `auto_end`.
     pub(crate) empty_vc_checks: u8,
 }
 
 impl Session {
-    /// Create a new active session starting at `start_secs`.
     pub fn new(current: Track, start_secs: u64, loop_remaining: u32, generation: u64) -> Self {
         Self {
             current,
@@ -58,7 +55,6 @@ impl Session {
     }
 }
 
-/// Bounded per-chat FIFO track queue.
 #[derive(Debug, Clone)]
 pub struct ChatQueue {
     items: VecDeque<Track>,
@@ -66,7 +62,6 @@ pub struct ChatQueue {
 }
 
 impl ChatQueue {
-    /// Create a queue capped at `max_len` waiting tracks.
     pub fn new(max_len: usize) -> Self {
         Self {
             items: VecDeque::new(),
@@ -74,7 +69,7 @@ impl ChatQueue {
         }
     }
 
-    /// Append a track to the back of the queue, returning its 1-based waiting position.
+    /// Append a track and return its 1-based queue position.
     pub fn push(&mut self, track: Track) -> AppResult<usize> {
         if self.items.len() >= self.max_len {
             return Err(AppError::LimitExceeded(format!(
@@ -86,12 +81,10 @@ impl ChatQueue {
         Ok(self.items.len())
     }
 
-    /// Pop the next waiting track in FIFO order.
     pub fn pop_next(&mut self) -> Option<Track> {
         self.items.pop_front()
     }
 
-    /// Drain and return every waiting track.
     pub fn clear(&mut self) -> Vec<Track> {
         self.items.drain(..).collect()
     }
@@ -100,17 +93,15 @@ impl ChatQueue {
         self.items.len()
     }
 
-    /// Whether the queue has no waiting tracks.
     pub fn is_empty(&self) -> bool {
         self.items.is_empty()
     }
 
-    /// Iterate over waiting tracks in FIFO order without allocating an intermediate slice.
     pub fn iter(&self) -> impl Iterator<Item = &Track> {
         self.items.iter()
     }
 
-    /// Return a paginated slice `(items_on_page, clamped_page, total_pages)` (1-indexed page).
+    /// Return `(items_on_page, clamped_page, total_pages)` for a 1-indexed page.
     pub fn page(&self, page: usize, per_page: usize) -> (Vec<&Track>, usize, usize) {
         let per_page = per_page.max(1);
         let (start, clamped_page, total_pages) = paginate_bounds(self.items.len(), page, per_page);
@@ -128,19 +119,17 @@ pub(crate) fn paginate_bounds(len: usize, page: usize, per_page: usize) -> (usiz
     (start, clamped_page, total_pages)
 }
 
-/// Thread-safe reference counter tracking how many chat queues/sessions use each downloaded file.
+/// Reference counter tracking how many queues/sessions share each downloaded file.
 #[derive(Debug, Default)]
 pub struct FileRefCounter {
     counts: Mutex<HashMap<PathBuf, usize>>,
 }
 
 impl FileRefCounter {
-    /// Create an empty file reference counter.
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Increment the reference count for `path`.
     pub fn acquire(&self, path: &Path) {
         let mut guard = self
             .counts
@@ -149,7 +138,7 @@ impl FileRefCounter {
         *guard.entry(path.to_path_buf()).or_insert(0) += 1;
     }
 
-    /// Decrement the reference count for `path`, deleting the file once the count reaches zero.
+    /// Decrement ref count; deletes `path` once it hits zero.
     pub fn release(&self, path: &Path) -> bool {
         let should_delete = {
             let mut guard = self
@@ -179,7 +168,6 @@ impl FileRefCounter {
         should_delete
     }
 
-    /// Current active reference count for `path`.
     pub fn count(&self, path: &Path) -> usize {
         self.counts
             .lock()
