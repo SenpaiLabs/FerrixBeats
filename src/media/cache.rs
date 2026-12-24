@@ -48,11 +48,7 @@ pub async fn resolve_or_cache_media(
     ensure_free_disk(downloads_dir, limits.min_free_disk_mb).await?;
     let local_path = {
         let _permit = match ytdlp_semaphore {
-            Some(sem) => Some(
-                sem.acquire()
-                    .await
-                    .map_err(|_| AppError::Media("yt-dlp limiter closed".to_string()))?,
-            ),
+            Some(sem) => Some(ytdlp::acquire_ytdlp_slot(sem).await?),
             None => None,
         };
         ytdlp::download_track(

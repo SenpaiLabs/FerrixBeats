@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use serde::Deserialize;
 use tokio::process::Command;
+use tokio::sync::{Semaphore, SemaphorePermit};
 use url::Url;
 
 use crate::config::Config;
@@ -20,6 +21,8 @@ use crate::media::files::{next_unique_suffix, safe_file_stem};
 const PROBE_TIMEOUT: Duration = Duration::from_secs(30);
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(180);
 const MAX_QUERY_LEN: usize = 300;
+/// How long a command waits for a free yt-dlp slot before the bot answers "busy".
+const SLOT_WAIT: Duration = Duration::from_secs(15);
 /// A slow or hostile DNS server may hold a lookup for this long, no longer.
 const DNS_TIMEOUT: Duration = Duration::from_secs(3);
 /// Limits for one download, all but the timeout taken from `config.toml`.
@@ -45,6 +48,16 @@ impl DownloadLimits {
 /// Only sites with their own yt-dlp extractor are allowed. The generic extractor follows
 /// redirects and fetches any URL, which would bypass the private-address check.
 const EXTRACTOR_ARGS: [&str; 2] = ["--use-extractors", "default,-generic"];
+
+/// Wait for one of the yt-dlp slots, but not forever: a busy bot says so instead of hanging.
+pub async fn acquire_ytdlp_slot(slots: &Semaphore) -> AppResult<SemaphorePermit<'_>> {
+    match tokio::time::timeout(SLOT_WAIT, slots.acquire()).await {
+        Ok(permit) => permit.map_err(|_| AppError::Media("yt-dlp limiter closed".to_string())),
+        Err(_) => Err(AppError::LimitExceeded(
+            "The bot is busy right now. Try again in a moment.".to_string(),
+        )),
+    }
+}
 
 /// Normalize a query or URL into a safe `yt-dlp` target (no shell interpolation).
 pub async fn normalize_target(query_or_url: &str, max_results: usize) -> AppResult<String> {

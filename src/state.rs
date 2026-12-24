@@ -5,8 +5,8 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
-use std::sync::Arc;
-use std::time::Instant;
+use std::sync::{Arc, Mutex as StdMutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use reqwest::Client as HttpClient;
 use tokio::sync::{mpsc, Mutex, RwLock, Semaphore, SemaphorePermit};
@@ -21,6 +21,27 @@ use crate::player::state::FileRefCounter;
 use crate::player::{self, Player, PlayerDeps};
 
 const MAX_CACHED_KNOWN_TARGETS: usize = 20_000;
+/// Songs one chat may have loading (searching or downloading) at the same time.
+const MAX_JOBS_PER_CHAT: usize = 2;
+const MAX_COOLDOWN_ENTRIES: usize = 10_000;
+
+/// One of a chat's loading slots; the slot is freed when this is dropped.
+pub struct ChatJobGuard {
+    jobs: Arc<StdMutex<HashMap<i64, usize>>>,
+    chat_id: i64,
+}
+
+impl Drop for ChatJobGuard {
+    fn drop(&mut self) {
+        let mut jobs = self.jobs.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(count) = jobs.get_mut(&self.chat_id) {
+            *count = count.saturating_sub(1);
+            if *count == 0 {
+                jobs.remove(&self.chat_id);
+            }
+        }
+    }
+}
 
 #[derive(Clone)]
 pub struct AppState {
@@ -51,6 +72,10 @@ pub struct AppState {
     pub known_targets_cache: Arc<RwLock<HashSet<i64>>>,
     /// Bounds concurrent `yt-dlp` probe/download subprocesses.
     pub ytdlp_semaphore: Arc<Semaphore>,
+    /// Songs currently loading per chat, capped at [`MAX_JOBS_PER_CHAT`].
+    chat_jobs: Arc<StdMutex<HashMap<i64, usize>>>,
+    /// When each user last ran a heavy command, for `user_cooldown_secs`.
+    cooldowns: Arc<StdMutex<HashMap<i64, Instant>>>,
 }
 
 impl AppState {
@@ -95,14 +120,59 @@ impl AppState {
             sys: Arc::new(std::sync::Mutex::new(sys)),
             known_targets_cache: Arc::new(RwLock::new(HashSet::new())),
             ytdlp_semaphore: Arc::new(Semaphore::new(ytdlp_permits)),
+            chat_jobs: Arc::new(StdMutex::new(HashMap::new())),
+            cooldowns: Arc::new(StdMutex::new(HashMap::new())),
         }
     }
 
     pub async fn acquire_ytdlp_permit(&self) -> AppResult<SemaphorePermit<'_>> {
-        self.ytdlp_semaphore
-            .acquire()
-            .await
-            .map_err(|_| AppError::Media("yt-dlp limiter closed".to_string()))
+        crate::media::ytdlp::acquire_ytdlp_slot(&self.ytdlp_semaphore).await
+    }
+
+    /// Claim one of the chat's loading slots, or say that the chat already has too many.
+    pub fn begin_chat_job(&self, chat_id: i64) -> AppResult<ChatJobGuard> {
+        let mut jobs = self
+            .chat_jobs
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let count = jobs.entry(chat_id).or_insert(0);
+        if *count >= MAX_JOBS_PER_CHAT {
+            return Err(AppError::LimitExceeded(
+                "Two songs are already loading in this chat. Wait for one to finish.".to_string(),
+            ));
+        }
+        *count += 1;
+        Ok(ChatJobGuard {
+            jobs: Arc::clone(&self.chat_jobs),
+            chat_id,
+        })
+    }
+
+    /// Refuse a heavy command from a user who ran one less than `user_cooldown_secs` ago.
+    pub fn check_cooldown(&self, user_id: i64) -> AppResult<()> {
+        let cooldown = Duration::from_secs(self.config.user_cooldown_secs);
+        if cooldown.is_zero() || user_id == self.config.owner_id {
+            return Ok(());
+        }
+        let now = Instant::now();
+        let mut map = self
+            .cooldowns
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if map.len() >= MAX_COOLDOWN_ENTRIES {
+            map.retain(|_, last| now.duration_since(*last) < cooldown);
+        }
+        if let Some(last) = map.get(&user_id) {
+            let since = now.duration_since(*last);
+            if since < cooldown {
+                let wait = (cooldown - since).as_secs() + 1;
+                return Err(AppError::LimitExceeded(format!(
+                    "Slow down. Try again in {wait} s."
+                )));
+            }
+        }
+        map.insert(user_id, now);
+        Ok(())
     }
 
     /// How many more tracks `chat_id` can take: free queue room, plus one while nothing plays.

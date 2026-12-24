@@ -9,6 +9,9 @@ queue_limit = 50
 # Maximum songs in one saved playlist (21st song is refused)
 playlist_limit = 20
 
+# Seconds a user must wait between /play, /vplay and /playlist commands (0 = no cooldown)
+user_cooldown_secs = 3
+
 # Largest single download in MB. yt-dlp aborts bigger files when it knows the size up front.
 max_download_mb = 300
 

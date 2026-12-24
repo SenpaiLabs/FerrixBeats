@@ -37,6 +37,14 @@ pub async fn handle(mut cmd: CommandArgs<'_>) -> AppResult<()> {
         return cmd.reply("video_disabled", &[]).await;
     }
 
+    let _job = match cmd.state.begin_chat_job(cmd.caller.chat_id) {
+        Ok(guard) => guard,
+        Err(err) => {
+            cleanup_replied(cmd.replied_media.as_ref()).await;
+            return Err(err);
+        }
+    };
+
     if let Some(replied) = cmd.replied_media.take() {
         return handle_replied_track(&cmd, replied).await;
     }
