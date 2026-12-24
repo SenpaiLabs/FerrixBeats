@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 // https://github.com/senpailabs/FerriXBeats
 
-use std::net::{IpAddr, Ipv4Addr, ToSocketAddrs};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
@@ -19,9 +19,14 @@ use crate::media::files::{next_unique_suffix, safe_file_stem};
 const PROBE_TIMEOUT: Duration = Duration::from_secs(30);
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(180);
 const MAX_QUERY_LEN: usize = 300;
+/// A slow or hostile DNS server may hold a lookup for this long, no longer.
+const DNS_TIMEOUT: Duration = Duration::from_secs(3);
+/// Only sites with their own yt-dlp extractor are allowed. The generic extractor follows
+/// redirects and fetches any URL, which would bypass the private-address check.
+const EXTRACTOR_ARGS: [&str; 2] = ["--use-extractors", "default,-generic"];
 
 /// Normalize a query or URL into a safe `yt-dlp` target (no shell interpolation).
-pub fn normalize_target(query_or_url: &str, max_results: usize) -> AppResult<String> {
+pub async fn normalize_target(query_or_url: &str, max_results: usize) -> AppResult<String> {
     let trimmed = query_or_url.trim();
     if trimmed.is_empty() {
         return Err(AppError::Media("empty track query".to_string()));
@@ -32,22 +37,36 @@ pub fn normalize_target(query_or_url: &str, max_results: usize) -> AppResult<Str
         )));
     }
     if let Ok(parsed) = Url::parse(trimmed) {
-        return validate_public_url(&parsed, resolve_host_ips);
+        return validate_public_url(&parsed).await;
     }
     Ok(format!("ytsearch{max_results}:{trimmed}"))
 }
 
-fn resolve_host_ips(host: &str, port: u16) -> std::io::Result<Vec<IpAddr>> {
-    Ok((host, port)
-        .to_socket_addrs()?
-        .map(|addr| addr.ip())
-        .collect())
+/// Look up `host` without blocking a runtime thread, giving up after [`DNS_TIMEOUT`].
+async fn resolve_host_ips(host: &str, port: u16) -> std::io::Result<Vec<IpAddr>> {
+    let lookup = tokio::net::lookup_host((host, port));
+    let addrs = tokio::time::timeout(DNS_TIMEOUT, lookup)
+        .await
+        .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "DNS lookup timed out"))??;
+    Ok(addrs.map(|addr| addr.ip()).collect())
 }
 
-pub(crate) fn validate_public_url<F>(parsed: &Url, resolve: F) -> AppResult<String>
-where
-    F: FnOnce(&str, u16) -> std::io::Result<Vec<IpAddr>>,
-{
+fn blocked() -> AppError {
+    AppError::Media("local or private URLs are not allowed".to_string())
+}
+
+/// `Ok(None)` (nothing left to resolve) unless the address is blocked.
+fn ok_unless(is_blocked: bool) -> AppResult<Option<(String, u16)>> {
+    if is_blocked {
+        Err(blocked())
+    } else {
+        Ok(None)
+    }
+}
+
+/// Checks that need no network. Returns `(host, port)` when the host is a domain name that
+/// still has to be resolved.
+fn check_url_shape(parsed: &Url) -> AppResult<Option<(String, u16)>> {
     if parsed.scheme() != "http" && parsed.scheme() != "https" {
         return Err(AppError::Media(
             "only http/https URLs are supported".to_string(),
@@ -57,65 +76,90 @@ where
         return Err(AppError::Media("URL missing host".to_string()));
     };
     match host {
-        url::Host::Ipv4(v4) => {
-            if is_blocked_ipv4(v4) {
-                return Err(AppError::Media(
-                    "local or private URLs are not allowed".to_string(),
-                ));
-            }
-        }
-        url::Host::Ipv6(v6) => {
-            if is_blocked_ip(IpAddr::V6(v6)) {
-                return Err(AppError::Media(
-                    "local or private URLs are not allowed".to_string(),
-                ));
-            }
-        }
+        url::Host::Ipv4(v4) => ok_unless(is_blocked_ipv4(v4)),
+        url::Host::Ipv6(v6) => ok_unless(is_blocked_ip(IpAddr::V6(v6))),
         url::Host::Domain(domain) => {
             let clean = domain.trim_end_matches('.');
             if clean.is_empty()
                 || clean.eq_ignore_ascii_case("localhost")
                 || clean.to_ascii_lowercase().ends_with(".localhost")
             {
-                return Err(AppError::Media(
-                    "local or private URLs are not allowed".to_string(),
-                ));
+                return Err(blocked());
             }
             if let Ok(ip) = clean.parse::<IpAddr>() {
-                if is_blocked_ip(ip) {
-                    return Err(AppError::Media(
-                        "local or private URLs are not allowed".to_string(),
-                    ));
-                }
+                return ok_unless(is_blocked_ip(ip));
             }
             let port = parsed.port_or_known_default().unwrap_or(80);
-            if let Ok(addrs) = resolve(clean, port) {
-                if addrs.into_iter().any(is_blocked_ip) {
-                    return Err(AppError::Media(
-                        "local or private URLs are not allowed".to_string(),
-                    ));
-                }
-            }
+            Ok(Some((clean.to_string(), port)))
         }
+    }
+}
+
+/// Reject a lookup that returned nothing or any blocked address.
+fn check_resolved(ips: &[IpAddr]) -> AppResult<()> {
+    if ips.is_empty() {
+        return Err(AppError::Media(
+            "could not resolve the link's host".to_string(),
+        ));
+    }
+    if ips.iter().copied().any(is_blocked_ip) {
+        return Err(blocked());
+    }
+    Ok(())
+}
+
+/// Allow only public http(s) URLs. A failed or timed-out lookup is a refusal, not a pass.
+pub(crate) async fn validate_public_url(parsed: &Url) -> AppResult<String> {
+    if let Some((host, port)) = check_url_shape(parsed)? {
+        let ips = resolve_host_ips(&host, port)
+            .await
+            .map_err(|_| AppError::Media("could not resolve the link's host".to_string()))?;
+        check_resolved(&ips)?;
     }
     Ok(parsed.to_string())
 }
 
 fn is_blocked_ipv4(ip: Ipv4Addr) -> bool {
+    let [a, b, c, _] = ip.octets();
     ip.is_loopback()
         || ip.is_private()
         || ip.is_link_local()
         || ip.is_unspecified()
         || ip.is_multicast()
-        || ip.is_broadcast()
-        || ip.octets()[0] == 0
+        || a == 0
+        // 100.64.0.0/10 carrier-grade NAT; Alibaba Cloud metadata is 100.100.100.200.
+        || (a == 100 && (b & 0xC0) == 64)
+        // 192.0.0.0/24 IETF protocol assignments.
+        || (a == 192 && b == 0 && c == 0)
+        // 198.18.0.0/15 benchmarking.
+        || (a == 198 && (b & 0xFE) == 18)
+        // 240.0.0.0/4 reserved, includes the broadcast address.
+        || a >= 240
+}
+
+/// IPv4 address carried inside a NAT64 (`64:ff9b::/96`) or 6to4 (`2002::/16`) IPv6 address.
+fn embedded_ipv4(v6: Ipv6Addr) -> Option<Ipv4Addr> {
+    let s = v6.segments();
+    let nat64 = s[0] == 0x0064 && s[1] == 0xff9b && s[2..6] == [0; 4];
+    let (hi, lo) = match (nat64, s[0] == 0x2002) {
+        (true, _) => (s[6], s[7]),
+        (_, true) => (s[1], s[2]),
+        _ => return None,
+    };
+    let [a, b] = hi.to_be_bytes();
+    let [c, d] = lo.to_be_bytes();
+    Some(Ipv4Addr::new(a, b, c, d))
 }
 
 fn is_blocked_ip(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => is_blocked_ipv4(v4),
         IpAddr::V6(v6) => {
-            if let Some(v4) = v6.to_ipv4_mapped().or_else(|| v6.to_ipv4()) {
+            if let Some(v4) = v6
+                .to_ipv4_mapped()
+                .or_else(|| v6.to_ipv4())
+                .or_else(|| embedded_ipv4(v6))
+            {
                 return is_blocked_ipv4(v4);
             }
             v6.is_loopback()
@@ -173,13 +217,14 @@ pub async fn search_tracks(
     limit: usize,
     cookies_path: &Path,
 ) -> AppResult<Vec<TrackCandidate>> {
-    let target = normalize_target(query_or_url, limit.max(1))?;
+    let target = normalize_target(query_or_url, limit.max(1)).await?;
     let mut args = vec![
         "--dump-single-json".to_string(),
         "--flat-playlist".to_string(),
         "--no-warnings".to_string(),
         "--no-playlist".to_string(),
     ];
+    args.extend(EXTRACTOR_ARGS.map(String::from));
     append_cookie_args(&mut args, cookies_path);
     args.push("--".to_string());
     args.push(target);
@@ -200,7 +245,7 @@ pub async fn probe_track(
         .ok_or_else(|| AppError::Media("no matching track found".to_string()))
 }
 
-pub(crate) fn build_download_args(
+pub(crate) async fn build_download_args(
     ffmpeg_bin: &Path,
     candidate: &TrackCandidate,
     template: &Path,
@@ -213,9 +258,9 @@ pub(crate) fn build_download_args(
         "bestaudio[ext=opus]/bestaudio[ext=webm]/bestaudio[ext=m4a]/bestaudio"
     };
 
-    let safe_url = Url::parse(&candidate.webpage_url)
-        .map_err(|_| AppError::Media("invalid track webpage URL".to_string()))
-        .and_then(|u| validate_public_url(&u, resolve_host_ips))?;
+    let parsed = Url::parse(&candidate.webpage_url)
+        .map_err(|_| AppError::Media("invalid track webpage URL".to_string()))?;
+    let safe_url = validate_public_url(&parsed).await?;
 
     let mut args = vec![
         "--no-playlist".to_string(),
@@ -227,6 +272,7 @@ pub(crate) fn build_download_args(
         "-o".to_string(),
         template.to_string_lossy().into_owned(),
     ];
+    args.extend(EXTRACTOR_ARGS.map(String::from));
     if !ffmpeg_bin.as_os_str().is_empty()
         && (ffmpeg_bin.components().count() > 1 || ffmpeg_bin.is_file())
     {
@@ -317,7 +363,8 @@ pub(crate) async fn download_track_with_timeout(
     let suffix = if is_video { "v" } else { "a" };
     let prefix = format!("{stem}_{suffix}_{}", next_unique_suffix());
     let template = downloads_dir.join(format!("{prefix}.%(ext)s"));
-    let args = build_download_args(ffmpeg_bin, candidate, &template, is_video, cookies_path)?;
+    let args =
+        build_download_args(ffmpeg_bin, candidate, &template, is_video, cookies_path).await?;
     let mut partial_guard =
         DownloadPrefixGuard::new(downloads_dir.to_path_buf(), format!("{prefix}."));
 
