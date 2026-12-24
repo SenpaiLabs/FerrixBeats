@@ -5,6 +5,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use sysinfo::Disks;
+
 use crate::error::{AppError, AppResult};
 
 static NEXT_FILE_SEQ: AtomicU64 = AtomicU64::new(1);
@@ -130,6 +132,31 @@ pub async fn read_bounded_bytes(
         bytes.extend_from_slice(&chunk);
     }
     Ok(bytes)
+}
+
+/// Free bytes on the disk that holds `downloads_dir` (largest disk if it cannot be matched).
+pub(crate) fn available_disk_bytes(downloads_dir: &Path) -> AppResult<u64> {
+    let disks = Disks::new_with_refreshed_list()
+        .map_err(|e| AppError::Media(format!("sysinfo disk error: {e}")))?;
+    let target_dir = std::fs::canonicalize(downloads_dir)
+        .or_else(|_| std::env::current_dir())
+        .ok();
+    Ok(target_dir
+        .as_deref()
+        .and_then(|dir| {
+            disks
+                .iter()
+                .filter(|d| dir.starts_with(d.mount_point()))
+                .max_by_key(|d| d.mount_point().as_os_str().len())
+                .map(sysinfo::Disk::available_space)
+        })
+        .unwrap_or_else(|| {
+            disks
+                .iter()
+                .map(sysinfo::Disk::available_space)
+                .max()
+                .unwrap_or(0)
+        }))
 }
 
 pub fn validate_duration(duration_secs: u64, limit_secs: u64) -> AppResult<()> {

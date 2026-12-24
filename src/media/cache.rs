@@ -9,8 +9,10 @@ use tracing::{info, warn};
 
 use crate::contracts::{BotRepo, StorageChannel, TrackCandidate};
 use crate::error::{AppError, AppResult};
-use crate::media::files::{next_unique_suffix, safe_file_stem, TempFileGuard};
-use crate::media::ytdlp;
+use crate::media::files::{
+    available_disk_bytes, next_unique_suffix, safe_file_stem, TempFileGuard,
+};
+use crate::media::ytdlp::{self, DownloadLimits};
 use crate::models::SongCache;
 
 /// Resolve local media via MongoDB song cache + Telegram storage channel before `yt-dlp`.
@@ -26,6 +28,7 @@ pub async fn resolve_or_cache_media(
     candidate: &TrackCandidate,
     is_video: bool,
     ytdlp_semaphore: Option<&Semaphore>,
+    limits: DownloadLimits,
 ) -> AppResult<PathBuf> {
     if let Some(storage) = storage {
         if let Some(path) = try_download_cached(
@@ -42,6 +45,7 @@ pub async fn resolve_or_cache_media(
         }
     }
 
+    ensure_free_disk(downloads_dir, limits.min_free_disk_mb).await?;
     let local_path = {
         let _permit = match ytdlp_semaphore {
             Some(sem) => Some(
@@ -58,6 +62,7 @@ pub async fn resolve_or_cache_media(
             downloads_dir,
             is_video,
             cookies_path,
+            limits,
         )
         .await?
     };
@@ -67,6 +72,23 @@ pub async fn resolve_or_cache_media(
     }
     local_guard.disarm();
     Ok(local_path)
+}
+
+/// Refuse a new download while the disk is nearly full (`min_free_mb == 0` turns this off).
+async fn ensure_free_disk(downloads_dir: &Path, min_free_mb: u64) -> AppResult<()> {
+    if min_free_mb == 0 {
+        return Ok(());
+    }
+    let dir = downloads_dir.to_path_buf();
+    let free = tokio::task::spawn_blocking(move || available_disk_bytes(&dir))
+        .await
+        .map_err(|e| AppError::Media(format!("disk check task failed: {e}")))??;
+    if free < min_free_mb.saturating_mul(1_048_576) {
+        return Err(AppError::LimitExceeded(
+            "The bot is low on disk space right now. Try again later.".to_string(),
+        ));
+    }
+    Ok(())
 }
 
 async fn try_download_cached(

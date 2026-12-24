@@ -105,6 +105,21 @@ impl AppState {
             .map_err(|_| AppError::Media("yt-dlp limiter closed".to_string()))
     }
 
+    /// How many more tracks `chat_id` can take: free queue room, plus one while nothing plays.
+    pub async fn queue_slots_left(&self, chat_id: i64) -> usize {
+        match self.existing_player(chat_id).await {
+            Some(p) => {
+                let snap = p.lock().await.snapshot();
+                let active_slot = usize::from(snap.current.is_none());
+                self.config
+                    .queue_limit
+                    .saturating_sub(snap.queued.len())
+                    .saturating_add(active_slot)
+            }
+            None => self.config.queue_limit + 1,
+        }
+    }
+
     /// Look up an existing [`Player`] without allocating an idle entry.
     pub async fn existing_player(&self, chat_id: i64) -> Option<Arc<Mutex<Player>>> {
         self.players.read().await.get(&chat_id).cloned()

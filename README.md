@@ -237,6 +237,8 @@ All runtime variables are loaded via `dotenvy` in `src/cli.rs` and `src/config/m
 | `duration_limit_secs` | `3600` | Maximum allowed track duration in seconds (`>= 1`). |
 | `queue_limit` | `50` | Maximum waiting tracks per chat (`>= 1`). |
 | `playlist_limit` | `20` | Maximum tracks per saved playlist (`>= 1`). |
+| `max_download_mb` | `300` | Largest single download in MB, passed to yt-dlp as `--max-filesize` (`>= 1`). |
+| `min_free_disk_mb` | `1024` | New downloads are refused while the disk has less free space than this (`0` turns the check off). |
 | `auto_leave` | `true` | Have the assistant account leave idle chats. |
 | `auto_leave_after_secs` | `3600` | Idle seconds before `auto_leave` triggers (`>= 1` when `auto_leave = true`). |
 | `auto_end` | `true` | Stop playback after two consecutive empty voice chat checks. |

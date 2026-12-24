@@ -68,6 +68,8 @@ pub struct Config {
     pub duration_limit_secs: u64,
     pub queue_limit: usize,
     pub playlist_limit: usize,
+    pub max_download_mb: u64,
+    pub min_free_disk_mb: u64,
     pub auto_leave: bool,
     pub auto_leave_after_secs: u64,
     pub auto_end: bool,
@@ -99,6 +101,8 @@ impl fmt::Debug for Config {
             .field("duration_limit_secs", &self.duration_limit_secs)
             .field("queue_limit", &self.queue_limit)
             .field("playlist_limit", &self.playlist_limit)
+            .field("max_download_mb", &self.max_download_mb)
+            .field("min_free_disk_mb", &self.min_free_disk_mb)
             .field("auto_leave", &self.auto_leave)
             .field("auto_leave_after_secs", &self.auto_leave_after_secs)
             .field("auto_end", &self.auto_end)

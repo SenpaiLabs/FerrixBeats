@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: MIT
 // https://github.com/senpailabs/FerriXBeats
 
-use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use sysinfo::{Disks, System};
+use sysinfo::System;
 
 use crate::bot::PermissionLevel;
 use crate::error::{AppError, AppResult};
+use crate::media::files::available_disk_bytes;
 use crate::ui::{help_buttons, language_buttons, start_buttons};
 
 use super::play::send_state_image;
@@ -122,30 +122,6 @@ fn sample_memory_cpu(sys_lock: &Mutex<Option<System>>) -> AppResult<(u64, u64, f
         sys.total_memory(),
         sys.global_cpu_usage(),
     ))
-}
-
-fn available_disk_bytes(downloads_dir: &Path) -> AppResult<u64> {
-    let disks = Disks::new_with_refreshed_list()
-        .map_err(|e| AppError::Media(format!("sysinfo disk error: {e}")))?;
-    let target_dir = std::fs::canonicalize(downloads_dir)
-        .or_else(|_| std::env::current_dir())
-        .ok();
-    Ok(target_dir
-        .as_deref()
-        .and_then(|dir| {
-            disks
-                .iter()
-                .filter(|d| dir.starts_with(d.mount_point()))
-                .max_by_key(|d| d.mount_point().as_os_str().len())
-                .map(sysinfo::Disk::available_space)
-        })
-        .unwrap_or_else(|| {
-            disks
-                .iter()
-                .map(sysinfo::Disk::available_space)
-                .max()
-                .unwrap_or(0)
-        }))
 }
 
 /// Format byte counts using SI base-1000 units.

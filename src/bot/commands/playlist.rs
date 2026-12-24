@@ -144,7 +144,7 @@ async fn play_saved_playlist(cmd: &CommandArgs<'_>, name: &str) -> AppResult<()>
         return cmd.reply("playlist_not_found", &[("name", name)]).await;
     }
 
-    let slots = remaining_queue_slots(cmd).await;
+    let slots = cmd.state.queue_slots_left(cmd.caller.chat_id).await;
     play_playlist_candidates(
         cmd.state,
         &cmd.caller,
@@ -295,21 +295,6 @@ where
         });
     }
     Ok(())
-}
-
-async fn remaining_queue_slots(cmd: &CommandArgs<'_>) -> usize {
-    match cmd.state.existing_player(cmd.caller.chat_id).await {
-        Some(p) => {
-            let snap = p.lock().await.snapshot();
-            let active_slot = usize::from(snap.current.is_none());
-            cmd.state
-                .config
-                .queue_limit
-                .saturating_sub(snap.queued.len())
-                .saturating_add(active_slot)
-        }
-        None => cmd.state.config.queue_limit + 1,
-    }
 }
 
 async fn delete_saved_playlist(cmd: &CommandArgs<'_>, name: &str) -> AppResult<()> {

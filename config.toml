@@ -9,6 +9,12 @@ queue_limit = 50
 # Maximum songs in one saved playlist (21st song is refused)
 playlist_limit = 20
 
+# Largest single download in MB. yt-dlp aborts bigger files when it knows the size up front.
+max_download_mb = 300
+
+# Refuse new downloads when the disk has less free space than this many MB (0 = no check)
+min_free_disk_mb = 1024
+
 # Assistant auto-leave after playback finishes and chat stays idle
 auto_leave = true
 auto_leave_after_secs = 3600

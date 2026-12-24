@@ -11,6 +11,7 @@ use serde::Deserialize;
 use tokio::process::Command;
 use url::Url;
 
+use crate::config::Config;
 use crate::contracts::TrackCandidate;
 use crate::error::{AppError, AppResult};
 use crate::media::cookies::{append_cookie_args, run_command_timeout};
@@ -21,6 +22,26 @@ const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(180);
 const MAX_QUERY_LEN: usize = 300;
 /// A slow or hostile DNS server may hold a lookup for this long, no longer.
 const DNS_TIMEOUT: Duration = Duration::from_secs(3);
+/// Limits for one download, all but the timeout taken from `config.toml`.
+#[derive(Debug, Clone, Copy)]
+pub struct DownloadLimits {
+    /// Passed to yt-dlp as `--max-filesize`; yt-dlp enforces it when the size is known up front.
+    pub max_filesize_mb: u64,
+    /// Refuse to start a download when the disk has less free space than this (`0` = no check).
+    pub min_free_disk_mb: u64,
+    pub timeout: Duration,
+}
+
+impl DownloadLimits {
+    pub fn from_config(cfg: &Config) -> Self {
+        Self {
+            max_filesize_mb: cfg.max_download_mb,
+            min_free_disk_mb: cfg.min_free_disk_mb,
+            timeout: DOWNLOAD_TIMEOUT,
+        }
+    }
+}
+
 /// Only sites with their own yt-dlp extractor are allowed. The generic extractor follows
 /// redirects and fetches any URL, which would bypass the private-address check.
 const EXTRACTOR_ARGS: [&str; 2] = ["--use-extractors", "default,-generic"];
@@ -251,6 +272,7 @@ pub(crate) async fn build_download_args(
     template: &Path,
     is_video: bool,
     cookies_path: &Path,
+    max_filesize_mb: u64,
 ) -> AppResult<Vec<String>> {
     let format_spec = if is_video {
         "bestvideo[height<=720]+bestaudio/best[height<=720]/best"
@@ -273,6 +295,8 @@ pub(crate) async fn build_download_args(
         template.to_string_lossy().into_owned(),
     ];
     args.extend(EXTRACTOR_ARGS.map(String::from));
+    args.push("--max-filesize".to_string());
+    args.push(format!("{max_filesize_mb}M"));
     if !ffmpeg_bin.as_os_str().is_empty()
         && (ffmpeg_bin.components().count() > 1 || ffmpeg_bin.is_file())
     {
@@ -337,38 +361,25 @@ pub async fn download_track(
     downloads_dir: &Path,
     is_video: bool,
     cookies_path: &Path,
-) -> AppResult<PathBuf> {
-    download_track_with_timeout(
-        ytdlp_bin,
-        ffmpeg_bin,
-        candidate,
-        downloads_dir,
-        is_video,
-        cookies_path,
-        DOWNLOAD_TIMEOUT,
-    )
-    .await
-}
-
-pub(crate) async fn download_track_with_timeout(
-    ytdlp_bin: &Path,
-    ffmpeg_bin: &Path,
-    candidate: &TrackCandidate,
-    downloads_dir: &Path,
-    is_video: bool,
-    cookies_path: &Path,
-    limit: Duration,
+    limits: DownloadLimits,
 ) -> AppResult<PathBuf> {
     let stem = safe_file_stem(&candidate.video_id);
     let suffix = if is_video { "v" } else { "a" };
     let prefix = format!("{stem}_{suffix}_{}", next_unique_suffix());
     let template = downloads_dir.join(format!("{prefix}.%(ext)s"));
-    let args =
-        build_download_args(ffmpeg_bin, candidate, &template, is_video, cookies_path).await?;
+    let args = build_download_args(
+        ffmpeg_bin,
+        candidate,
+        &template,
+        is_video,
+        cookies_path,
+        limits.max_filesize_mb,
+    )
+    .await?;
     let mut partial_guard =
         DownloadPrefixGuard::new(downloads_dir.to_path_buf(), format!("{prefix}."));
 
-    let stdout = run_ytdlp(ytdlp_bin, &args, limit).await?;
+    let stdout = run_ytdlp(ytdlp_bin, &args, limits.timeout).await?;
     let line = stdout
         .lines()
         .rev()
