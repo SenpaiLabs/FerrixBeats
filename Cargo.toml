@@ -33,7 +33,9 @@ ffmpeg-sidecar = "2.7"
 sha2 = "0.11"
 
 [build-dependencies]
-bindgen = "0.73"
+# Not the default `prettyplease` feature: bindgen accepts syn 2 or 3 and prettyplease 0.2 or 0.3,
+# and cargo can pair them wrongly when it re-resolves (error: `syn::File: ParseQuote` not satisfied).
+bindgen = { version = "0.73", default-features = false, features = ["logging", "runtime"] }
 sha2 = "0.11"
 cc = "1.13"
 cmake = "0.1"

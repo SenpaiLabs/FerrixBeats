@@ -192,6 +192,8 @@ fn main() {
     let bindings = bindgen::Builder::default()
         .header(manifest_dir.join("cpp/wrapper.h").to_string_lossy())
         .parse_callbacks(Box::new(bindgen::CargoCallbacks::new()))
+        // Nobody reads the generated file, and this needs neither `rustfmt` nor `prettyplease`.
+        .formatter(bindgen::Formatter::None)
         .allowlist_function("fb_ntg_.*")
         .allowlist_type("fb_ntg_.*")
         .allowlist_type("fb_.*_cb")
