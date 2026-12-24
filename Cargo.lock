@@ -710,7 +710,7 @@ name = "ferrix-beats"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "base64 0.22.1",
+ "base64 0.23.1",
  "bindgen 0.73.2",
  "cc",
  "cmake",

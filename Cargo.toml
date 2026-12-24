@@ -25,7 +25,7 @@ anyhow = "1.0"
 dotenvy = "0.15"
 toml = "1.2"
 url = "2.5"
-base64 = "0.22"
+base64 = "0.23"
 sysinfo = "0.40"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "stream", "charset", "http2", "json"] }
