@@ -78,7 +78,7 @@ jobs:
           else
             tar -czf "ferrix-beats-${{ matrix.target }}.tar.gz" -C dist .
           fi
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         if: startsWith(github.ref, 'refs/tags/')
         with:
           files: ferrix-beats-${{ matrix.target }}.${{ matrix.ext }}
