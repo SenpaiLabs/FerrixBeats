@@ -155,7 +155,7 @@ docker compose run --rm -it ferrix-beats ferrix-beats --gen-session   # creates 
 docker compose up -d --build
 ```
 
-The image installs pinned binaries via `install.sh` (`yt-dlp 2026.12.06`, `ffmpeg n8.1`), sets `YTDLP_PATH=/usr/local/bin/yt-dlp` and `FFMPEG_PATH=/usr/local/bin/ffmpeg`, runs as non-root user `ferrix`, and starts `ferrix-beats`.
+The image installs pinned binaries via `install.sh` (yt-dlp pinned by version and SHA-256, `ffmpeg n8.1`), sets `YTDLP_PATH=/usr/local/bin/yt-dlp` and `FFMPEG_PATH=/usr/local/bin/ffmpeg`, runs as non-root user `ferrix`, and starts `ferrix-beats`.
 
 ### Option 2: Build From Source (Linux, macOS, Windows)
 
@@ -326,7 +326,7 @@ Verified directly against `src/bot/commands/mod.rs` and `src/bot/callbacks.rs`:
 ### External / Native Dependencies
 
 - [`ntgcalls`](https://github.com/pytgcalls/ntgcalls) `v3.0.7` (static C++ library; submodule under `cpp/ntgcalls/`). When `build.rs` downloads the prebuilt archive, it checks the SHA-256 listed in `build.rs` before extracting it.
-- [`yt-dlp`](https://github.com/yt-dlp/yt-dlp) (pinned to `2026.12.06` and a SHA-256 in `install.sh`; `scripts/bump-ytdlp.sh` updates both).
+- [`yt-dlp`](https://github.com/yt-dlp/yt-dlp) (pinned to a version and a SHA-256 in `install.sh`; `scripts/bump-ytdlp.sh` updates both).
 - [`ffmpeg`](https://github.com/BtbN/FFmpeg-Builds) (`n8.1` in `install.sh`). The BtbN `latest` tag is rolling, so `install.sh` checks the download against the release's own `checksums.sha256`. For production, review the archive once and pass its hash: `FFMPEG_SHA256=<hash> ./install.sh` (Docker: `--build-arg FFMPEG_SHA256=<hash>`).
 - MongoDB (Atlas or self-hosted).
 
