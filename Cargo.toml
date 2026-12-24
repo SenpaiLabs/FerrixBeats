@@ -8,38 +8,38 @@ license = "MIT"
 repository = "https://github.com/senpailabs/FerriXBeats"
 
 [dependencies]
-tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "sync", "time", "process", "io-util", "fs", "signal", "net"] }
-tokio-util = { version = "=0.7.20", features = ["rt"] }
-futures-util = "=0.3.34"
-grammers-client = { version = "=0.12.0", features = ["parse_invite_link"] }
-grammers-session = { version = "=0.12.0", features = ["serde"] }
-grammers-mtsender = "=0.12.0"
-grammers-tl-types = "=0.12.0"
-mongodb = "=3.10.2"
-serde = { version = "=1.0.229", features = ["derive"] }
-serde_json = "=1.0.154"
-tracing = "=0.1.44"
-tracing-subscriber = { version = "=0.3.23", features = ["env-filter", "fmt"] }
-thiserror = "=2.0.21"
-anyhow = "=1.0.105"
-dotenvy = "=0.15.7"
-toml = "=1.2.3"
-url = "=2.5.9"
-base64 = "=0.22.1"
-sysinfo = "=0.40.5"
-image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg", "webp"] }
-reqwest = { version = "=0.13.5", default-features = false, features = ["rustls", "stream", "charset", "http2", "json"] }
-ffmpeg-sidecar = "=2.7.1"
+tokio = { version = "1.54", features = ["rt-multi-thread", "macros", "sync", "time", "process", "io-util", "fs", "signal", "net"] }
+tokio-util = { version = "0.7", features = ["rt"] }
+futures-util = "0.3"
+grammers-client = { version = "0.12", features = ["parse_invite_link"] }
+grammers-session = { version = "0.12", features = ["serde"] }
+grammers-mtsender = "0.12"
+grammers-tl-types = "0.12"
+mongodb = "3.10"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+thiserror = "2.0"
+anyhow = "1.0"
+dotenvy = "0.15"
+toml = "1.2"
+url = "2.5"
+base64 = "0.22"
+sysinfo = "0.40"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "stream", "charset", "http2", "json"] }
+ffmpeg-sidecar = "2.7"
 
 [build-dependencies]
-bindgen = "=0.73.2"
-cc = "=1.13.0"
-cmake = "=0.1.58"
-ureq = "=3.6.0"
-zip = { version = "=9.9.0", default-features = false, features = ["deflate"] }
+bindgen = "0.73"
+cc = "1.13"
+cmake = "0.1"
+ureq = "3.6"
+zip = { version = "9.9", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
-tokio = { version = "=1.54.1", features = ["test-util"] }
+tokio = { version = "1.54", features = ["test-util"] }
 
 [lints.rust]
 unsafe_op_in_unsafe_fn = "warn"
