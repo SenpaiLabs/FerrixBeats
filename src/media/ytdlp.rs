@@ -470,3 +470,130 @@ pub fn parse_ytdlp_candidates(raw_json: &str) -> AppResult<Vec<TrackCandidate>> 
         AppError::Media("yt-dlp JSON missing playable duration or is live".to_string())
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn shape(url: &str) -> AppResult<Option<(String, u16)>> {
+        check_url_shape(&Url::parse(url).unwrap())
+    }
+
+    #[test]
+    fn refuses_local_and_private_literals() {
+        for url in [
+            "http://127.0.0.1/a.mp3",
+            "http://10.0.0.5/",
+            "http://169.254.169.254/latest/meta-data",
+            "http://100.100.100.200/",
+            "http://198.18.0.1/",
+            "http://240.0.0.1/",
+            "http://0.0.0.0/",
+            "http://2130706433/", // decimal spelling of 127.0.0.1
+            "http://[::1]/",
+            "http://[::ffff:127.0.0.1]/",
+            "http://[64:ff9b::a00:1]/", // NAT64 wrapping 10.0.0.1
+            "http://[2002:7f00:1::]/",  // 6to4 wrapping 127.0.0.1
+            "http://[fd00::1]/",
+            "http://[fe80::1]/",
+            "http://localhost/",
+            "http://foo.localhost/",
+            "http://localhost./",
+            "ftp://example.com/x",
+        ] {
+            assert!(shape(url).is_err(), "{url} must be refused");
+        }
+    }
+
+    #[test]
+    fn allows_public_literals_and_asks_for_dns_on_names() {
+        assert!(matches!(shape("http://93.184.216.34/"), Ok(None)));
+        assert!(matches!(shape("http://[2001:4860:4860::8888]/"), Ok(None)));
+        assert!(matches!(shape("http://[64:ff9b::808:808]/"), Ok(None))); // NAT64 wrapping 8.8.8.8
+        assert_eq!(
+            shape("https://example.com/x").unwrap(),
+            Some(("example.com".to_string(), 443))
+        );
+        assert_eq!(
+            shape("http://example.com:8080/x").unwrap(),
+            Some(("example.com".to_string(), 8080))
+        );
+    }
+
+    #[test]
+    fn resolved_addresses_fail_closed() {
+        let public: IpAddr = "8.8.8.8".parse().unwrap();
+        let local: IpAddr = "127.0.0.1".parse().unwrap();
+        assert!(check_resolved(&[]).is_err());
+        assert!(check_resolved(&[public]).is_ok());
+        assert!(
+            check_resolved(&[public, local]).is_err(),
+            "one bad answer is enough"
+        );
+    }
+
+    #[tokio::test]
+    async fn normalize_target_handles_queries_and_urls() {
+        assert_eq!(
+            normalize_target("  lofi beats ", 3).await.unwrap(),
+            "ytsearch3:lofi beats"
+        );
+        assert!(normalize_target("   ", 3).await.is_err());
+        assert!(normalize_target(&"a".repeat(MAX_QUERY_LEN + 1), 3)
+            .await
+            .is_err());
+        assert!(normalize_target("http://127.0.0.1:9/a.mp3", 3)
+            .await
+            .is_err());
+    }
+
+    #[tokio::test]
+    async fn download_args_disable_generic_extractor_and_cap_size() {
+        let candidate = TrackCandidate {
+            video_id: "id".to_string(),
+            title: "t".to_string(),
+            duration_secs: 10,
+            thumbnail_url: None,
+            webpage_url: "http://93.184.216.34/watch".to_string(),
+        };
+        let args = build_download_args(
+            Path::new(""),
+            &candidate,
+            Path::new("/tmp/x.%(ext)s"),
+            false,
+            Path::new("/nonexistent/cookies.txt"),
+            300,
+        )
+        .await
+        .unwrap();
+        let joined = args.join(" ");
+        assert!(
+            joined.contains("--use-extractors default,-generic"),
+            "{joined}"
+        );
+        assert!(joined.contains("--max-filesize 300M"), "{joined}");
+        assert_eq!(args[args.len() - 2], "--");
+        assert_eq!(args[args.len() - 1], "http://93.184.216.34/watch");
+    }
+
+    #[tokio::test]
+    async fn download_args_refuse_private_webpage_url() {
+        let candidate = TrackCandidate {
+            video_id: "id".to_string(),
+            title: "t".to_string(),
+            duration_secs: 10,
+            thumbnail_url: None,
+            webpage_url: "http://10.0.0.1/".to_string(),
+        };
+        let res = build_download_args(
+            Path::new(""),
+            &candidate,
+            Path::new("/tmp/x.%(ext)s"),
+            false,
+            Path::new("/nonexistent/cookies.txt"),
+            300,
+        )
+        .await;
+        assert!(res.is_err());
+    }
+}

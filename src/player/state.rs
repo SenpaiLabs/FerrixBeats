@@ -177,3 +177,48 @@ impl FileRefCounter {
             .unwrap_or(0)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use super::*;
+
+    fn track(id: &str) -> Track {
+        Track {
+            video_id: id.to_string(),
+            title: id.to_string(),
+            duration_secs: 1,
+            thumbnail_url: None,
+            webpage_url: None,
+            local_path: PathBuf::from(id),
+            requested_by_id: 1,
+            requested_by_name: "n".to_string(),
+            is_video: false,
+        }
+    }
+
+    #[test]
+    fn queue_numbers_tracks_and_refuses_past_its_limit() {
+        let mut queue = ChatQueue::new(2);
+        assert_eq!(queue.push(track("a")).unwrap(), 1);
+        assert_eq!(queue.push(track("b")).unwrap(), 2);
+        let err = queue.push(track("c")).unwrap_err();
+        assert!(matches!(err, AppError::LimitExceeded(_)), "{err}");
+        assert_eq!(queue.len(), 2);
+        assert_eq!(queue.pop_next().unwrap().video_id, "a");
+        assert!(queue.push(track("c")).is_ok(), "room again after a pop");
+    }
+
+    #[test]
+    fn pagination_is_clamped() {
+        assert_eq!(paginate_bounds(0, 5, 10), (0, 1, 1));
+        assert_eq!(paginate_bounds(25, 0, 10), (0, 1, 3));
+        assert_eq!(paginate_bounds(25, 9, 10), (20, 3, 3));
+        assert_eq!(
+            paginate_bounds(10, 1, 0),
+            (0, 1, 10),
+            "per_page 0 acts as 1"
+        );
+    }
+}

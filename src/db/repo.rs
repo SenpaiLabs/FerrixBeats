@@ -32,12 +32,14 @@ const READ_CACHE_MAX: usize = 20_000;
 /// Small time-limited cache for values every command reads (blacklist, roles, chat settings).
 #[derive(Debug)]
 struct TtlCache<K, V> {
+    ttl: Duration,
     entries: Mutex<HashMap<K, (Instant, V)>>,
 }
 
-impl<K: Eq + Hash, V: Clone> TtlCache<K, V> {
-    fn new() -> Self {
+impl<K: Eq + Hash + Clone, V: Clone> TtlCache<K, V> {
+    fn new(ttl: Duration) -> Self {
         Self {
+            ttl,
             entries: Mutex::new(HashMap::new()),
         }
     }
@@ -45,17 +47,20 @@ impl<K: Eq + Hash, V: Clone> TtlCache<K, V> {
     fn get(&self, key: &K) -> Option<V> {
         let map = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
         map.get(key)
-            .filter(|(at, _)| at.elapsed() < READ_CACHE_TTL)
+            .filter(|(at, _)| at.elapsed() < self.ttl)
             .map(|(_, value)| value.clone())
     }
 
     fn put(&self, key: K, value: V) {
         let mut map = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
-        if map.len() >= READ_CACHE_MAX {
-            map.retain(|_, (at, _)| at.elapsed() < READ_CACHE_TTL);
-        }
-        if map.len() >= READ_CACHE_MAX {
-            map.clear();
+        if map.len() >= READ_CACHE_MAX && !map.contains_key(&key) {
+            map.retain(|_, (at, _)| at.elapsed() < self.ttl);
+            // Still full of fresh entries: drop one, not all, so lookups do not all miss at once.
+            if map.len() >= READ_CACHE_MAX {
+                if let Some(victim) = map.keys().next().cloned() {
+                    map.remove(&victim);
+                }
+            }
         }
         map.insert(key, (Instant::now(), value));
     }
@@ -123,8 +128,8 @@ impl MongoRepo {
     pub fn new(conns: MongoConnections) -> Self {
         Self {
             conns,
-            flags: Arc::new(TtlCache::new()),
-            settings: Arc::new(TtlCache::new()),
+            flags: Arc::new(TtlCache::new(READ_CACHE_TTL)),
+            settings: Arc::new(TtlCache::new(READ_CACHE_TTL)),
         }
     }
 
@@ -495,5 +500,69 @@ impl BotRepo for MongoRepo {
         Box::pin(async move {
             delete_matching(&self.known_targets(), doc! { "target_id": target_id }).await
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cache_returns_puts_and_forgets_removed_keys() {
+        let cache = TtlCache::new(Duration::from_secs(60));
+        assert_eq!(cache.get(&1), None::<bool>);
+        cache.put(1, true);
+        assert_eq!(cache.get(&1), Some(true));
+        cache.put(1, false);
+        assert_eq!(cache.get(&1), Some(false));
+        cache.remove(&1);
+        assert_eq!(cache.get(&1), None);
+    }
+
+    #[test]
+    fn cache_entries_expire() {
+        let cache = TtlCache::new(Duration::from_millis(20));
+        cache.put(1, true);
+        std::thread::sleep(Duration::from_millis(60));
+        assert_eq!(cache.get(&1), None);
+    }
+
+    #[test]
+    fn full_cache_stays_bounded_and_keeps_the_newest_key() {
+        let cache = TtlCache::new(Duration::from_secs(60));
+        for key in 0..(READ_CACHE_MAX as i64 + 50) {
+            cache.put(key, key);
+        }
+        let len = cache.entries.lock().unwrap().len();
+        assert_eq!(len, READ_CACHE_MAX);
+        assert_eq!(
+            cache.get(&(READ_CACHE_MAX as i64 + 49)),
+            Some(READ_CACHE_MAX as i64 + 49)
+        );
+    }
+
+    #[test]
+    fn overwriting_a_key_in_a_full_cache_evicts_nothing() {
+        let cache = TtlCache::new(Duration::from_secs(60));
+        for key in 0..READ_CACHE_MAX as i64 {
+            cache.put(key, key);
+        }
+        cache.put(0, -1);
+        assert_eq!(cache.entries.lock().unwrap().len(), READ_CACHE_MAX);
+        assert_eq!(cache.get(&0), Some(-1));
+    }
+
+    #[test]
+    fn duplicate_key_errors_are_detected_by_code() {
+        let dup: mongodb::error::CommandError = serde_json::from_value(serde_json::json!({
+            "code": 11000, "codeName": "DuplicateKey", "errmsg": "E11000 duplicate key"
+        }))
+        .unwrap();
+        let other: mongodb::error::CommandError = serde_json::from_value(serde_json::json!({
+            "code": 13, "codeName": "Unauthorized", "errmsg": "E11000 appears only in the text"
+        }))
+        .unwrap();
+        assert!(is_duplicate_key(&ErrorKind::Command(dup).into()));
+        assert!(!is_duplicate_key(&ErrorKind::Command(other).into()));
     }
 }

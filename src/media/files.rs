@@ -191,3 +191,33 @@ pub fn format_duration(total_secs: u64) -> String {
         format!("{mins:02}:{secs:02}")
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use super::bounded_insert;
+
+    #[test]
+    fn full_map_makes_room_for_one_key_only() {
+        let mut map = HashMap::new();
+        for key in 0..3 {
+            bounded_insert(&mut map, 3, key, key);
+        }
+        bounded_insert(&mut map, 3, 99, 99);
+        assert_eq!(map.len(), 3, "one entry evicted, not the whole map");
+        assert_eq!(map.get(&99), Some(&99));
+    }
+
+    #[test]
+    fn overwriting_an_existing_key_evicts_nothing() {
+        let mut map = HashMap::new();
+        for key in 0..3 {
+            bounded_insert(&mut map, 3, key, key);
+        }
+        bounded_insert(&mut map, 3, 1, 100);
+        assert_eq!(map.len(), 3);
+        assert_eq!(map.get(&1), Some(&100));
+        assert!(map.contains_key(&0) && map.contains_key(&2));
+    }
+}

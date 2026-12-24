@@ -147,3 +147,44 @@ pub(crate) async fn run_command_timeout(
         .map_err(|_| AppError::Timeout(format!("{label} process timed out")))?
         .map_err(AppError::from)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pastebin_viewer_urls_become_raw_urls() {
+        let url = Url::parse("https://pastebin.com/AbC123").unwrap();
+        assert_eq!(
+            normalize_cookie_url(&url).as_str(),
+            "https://pastebin.com/raw/AbC123"
+        );
+        let already_raw = Url::parse("https://pastebin.com/raw/AbC123").unwrap();
+        assert_eq!(normalize_cookie_url(&already_raw), already_raw);
+        let other = Url::parse("https://example.com/cookies.txt").unwrap();
+        assert_eq!(normalize_cookie_url(&other), other);
+    }
+
+    #[test]
+    fn netscape_validation_rejects_html_and_junk() {
+        assert!(validate_netscape_cookies(b"# Netscape HTTP Cookie File\n").is_ok());
+        assert!(validate_netscape_cookies(b".a.com\tTRUE\t/\tTRUE\t0\tn\tv\n").is_ok());
+        assert!(validate_netscape_cookies(b"<html>nope</html>").is_err());
+        assert!(validate_netscape_cookies(b"just some text").is_err());
+        assert!(validate_netscape_cookies(&[0xff, 0xfe]).is_err());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn child_processes_do_not_inherit_secrets() {
+        std::env::set_var("FX_TEST_SECRET_TOKEN", "hunter2");
+        let mut cmd = Command::new("env");
+        cmd.stdout(std::process::Stdio::piped());
+        let out = run_command_timeout(&mut cmd, Duration::from_secs(5), "env")
+            .await
+            .unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(!text.contains("FX_TEST_SECRET_TOKEN"), "{text}");
+        assert!(text.contains("PATH="), "allowlisted variables must survive");
+    }
+}

@@ -240,3 +240,177 @@ pub(crate) async fn pump_video_loop<R: FrameReader>(
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::collections::VecDeque;
+    use std::sync::atomic::AtomicUsize;
+
+    use tokio::sync::broadcast;
+
+    use super::*;
+    use crate::contracts::CallEvent;
+    use crate::error::AppError;
+
+    /// Plays back a fixed list of read results, then blocks like a stalled ffmpeg.
+    struct Script(VecDeque<AppResult<Option<usize>>>);
+
+    impl FrameReader for Script {
+        fn read_frame<'a>(
+            &'a mut self,
+            _buf: &'a mut [u8],
+            _read_timeout: Duration,
+        ) -> BoxFuture<'a, AppResult<Option<usize>>> {
+            match self.0.pop_front() {
+                Some(res) => Box::pin(std::future::ready(res)),
+                None => Box::pin(std::future::pending()),
+            }
+        }
+    }
+
+    struct FakeBackend {
+        sent: AtomicUsize,
+        reject_audio: bool,
+        events: broadcast::Sender<CallEvent>,
+    }
+
+    impl FakeBackend {
+        fn new(reject_audio: bool) -> Arc<Self> {
+            Arc::new(Self {
+                sent: AtomicUsize::new(0),
+                reject_audio,
+                events: broadcast::channel(1).0,
+            })
+        }
+    }
+
+    impl CallBackend for FakeBackend {
+        fn join_call(&self, _chat_id: i64, _has_video: bool) -> BoxFuture<'_, AppResult<()>> {
+            Box::pin(std::future::ready(Ok(())))
+        }
+        fn send_audio(&self, _chat_id: i64, _pcm: &[u8]) -> AppResult<()> {
+            if self.reject_audio {
+                return Err(AppError::Media("call rejected audio".to_string()));
+            }
+            self.sent.fetch_add(1, Ordering::Relaxed);
+            Ok(())
+        }
+        fn send_video(&self, _chat_id: i64, _yuv: &[u8]) -> AppResult<()> {
+            Ok(())
+        }
+        fn pause(&self, _chat_id: i64) -> AppResult<bool> {
+            Ok(true)
+        }
+        fn resume(&self, _chat_id: i64) -> AppResult<bool> {
+            Ok(true)
+        }
+        fn leave(&self, _chat_id: i64) -> BoxFuture<'_, AppResult<()>> {
+            Box::pin(std::future::ready(Ok(())))
+        }
+        fn participant_count(&self, _chat_id: i64) -> BoxFuture<'_, Option<usize>> {
+            Box::pin(std::future::ready(None))
+        }
+        fn assistant_leave_chat(&self, _chat_id: i64) -> BoxFuture<'_, AppResult<()>> {
+            Box::pin(std::future::ready(Ok(())))
+        }
+        fn subscribe_events(&self) -> broadcast::Receiver<CallEvent> {
+            self.events.subscribe()
+        }
+        fn version(&self) -> String {
+            "fake".to_string()
+        }
+    }
+
+    fn job(backend: Arc<FakeBackend>, seek_secs: u64) -> StreamJob {
+        StreamJob {
+            chat_id: 1,
+            generation: 1,
+            track: Track {
+                video_id: "id".to_string(),
+                title: "t".to_string(),
+                duration_secs: 60,
+                thumbnail_url: None,
+                webpage_url: None,
+                local_path: PathBuf::from("/nonexistent"),
+                requested_by_id: 1,
+                requested_by_name: "n".to_string(),
+                is_video: false,
+            },
+            seek_secs,
+            ffmpeg_bin: PathBuf::new(),
+            call_backend: backend,
+            paused: Arc::new(AtomicBool::new(false)),
+            played_secs: Arc::new(AtomicU64::new(0)),
+            cancel: CancellationToken::new(),
+            finished_tx: mpsc::unbounded_channel().0,
+        }
+    }
+
+    fn script(items: Vec<AppResult<Option<usize>>>) -> Script {
+        Script(items.into())
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn file_that_plays_to_its_end_is_finished() {
+        let backend = FakeBackend::new(false);
+        let job = job(backend.clone(), 0);
+        let mut reader = script(vec![Ok(Some(PCM_FRAME_BYTES)), Ok(Some(100)), Ok(None)]);
+        assert_eq!(
+            pump_audio_loop(&job, &mut reader).await,
+            StreamEnd::Finished
+        );
+        assert_eq!(
+            backend.sent.load(Ordering::Relaxed),
+            2,
+            "short frame is padded and sent"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn played_seconds_count_from_the_seek_point() {
+        let backend = FakeBackend::new(false);
+        let job = job(backend, 30);
+        let mut items: Vec<_> = (0..FRAMES_PER_SECOND)
+            .map(|_| Ok(Some(PCM_FRAME_BYTES)))
+            .collect();
+        items.push(Ok(None));
+        let mut reader = script(items);
+        assert_eq!(
+            pump_audio_loop(&job, &mut reader).await,
+            StreamEnd::Finished
+        );
+        assert_eq!(job.played_secs.load(Ordering::Relaxed), 31);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn read_error_is_a_failure_not_a_finish() {
+        let backend = FakeBackend::new(false);
+        let job = job(backend, 0);
+        let mut reader = script(vec![
+            Ok(Some(PCM_FRAME_BYTES)),
+            Err(AppError::Media("ffmpeg died".to_string())),
+        ]);
+        assert_eq!(pump_audio_loop(&job, &mut reader).await, StreamEnd::Failed);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn rejected_audio_is_a_failure() {
+        let backend = FakeBackend::new(true);
+        let job = job(backend, 0);
+        let mut reader = script(vec![Ok(Some(PCM_FRAME_BYTES)), Ok(Some(PCM_FRAME_BYTES))]);
+        assert_eq!(pump_audio_loop(&job, &mut reader).await, StreamEnd::Failed);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn cancel_during_a_stalled_read_is_cancelled() {
+        let backend = FakeBackend::new(false);
+        let job = job(backend, 0);
+        let mut reader = script(vec![]); // first read never returns
+        let cancel = job.cancel.clone();
+        let (end, ()) = tokio::join!(pump_audio_loop(&job, &mut reader), async move {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            cancel.cancel();
+        });
+        assert_eq!(end, StreamEnd::Cancelled);
+    }
+}

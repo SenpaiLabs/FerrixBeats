@@ -44,6 +44,40 @@ impl Drop for ChatJobGuard {
     }
 }
 
+/// Claim a loading slot for `chat_id`, or `None` when it already has [`MAX_JOBS_PER_CHAT`].
+fn claim_chat_job(jobs: &Arc<StdMutex<HashMap<i64, usize>>>, chat_id: i64) -> Option<ChatJobGuard> {
+    let mut map = jobs.lock().unwrap_or_else(PoisonError::into_inner);
+    let count = map.entry(chat_id).or_insert(0);
+    if *count >= MAX_JOBS_PER_CHAT {
+        return None;
+    }
+    *count += 1;
+    Some(ChatJobGuard {
+        jobs: Arc::clone(jobs),
+        chat_id,
+    })
+}
+
+/// `Err(seconds_to_wait)` when `user_id` ran a heavy command less than `cooldown` before `now`.
+fn cooldown_wait(
+    map: &mut HashMap<i64, Instant>,
+    user_id: i64,
+    now: Instant,
+    cooldown: Duration,
+) -> Result<(), u64> {
+    if map.len() >= MAX_COOLDOWN_ENTRIES {
+        map.retain(|_, last| now.duration_since(*last) < cooldown);
+    }
+    if let Some(last) = map.get(&user_id) {
+        let since = now.duration_since(*last);
+        if since < cooldown {
+            return Err((cooldown - since).as_secs() + 1);
+        }
+    }
+    map.insert(user_id, now);
+    Ok(())
+}
+
 #[derive(Clone)]
 pub struct AppState {
     pub config: Config,
@@ -132,20 +166,10 @@ impl AppState {
 
     /// Claim one of the chat's loading slots, or say that the chat already has too many.
     pub fn begin_chat_job(&self, chat_id: i64) -> AppResult<ChatJobGuard> {
-        let mut jobs = self
-            .chat_jobs
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        let count = jobs.entry(chat_id).or_insert(0);
-        if *count >= MAX_JOBS_PER_CHAT {
-            return Err(AppError::LimitExceeded(
+        claim_chat_job(&self.chat_jobs, chat_id).ok_or_else(|| {
+            AppError::LimitExceeded(
                 "Two songs are already loading in this chat. Wait for one to finish.".to_string(),
-            ));
-        }
-        *count += 1;
-        Ok(ChatJobGuard {
-            jobs: Arc::clone(&self.chat_jobs),
-            chat_id,
+            )
         })
     }
 
@@ -155,25 +179,12 @@ impl AppState {
         if cooldown.is_zero() || user_id == self.config.owner_id {
             return Ok(());
         }
-        let now = Instant::now();
         let mut map = self
             .cooldowns
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
-        if map.len() >= MAX_COOLDOWN_ENTRIES {
-            map.retain(|_, last| now.duration_since(*last) < cooldown);
-        }
-        if let Some(last) = map.get(&user_id) {
-            let since = now.duration_since(*last);
-            if since < cooldown {
-                let wait = (cooldown - since).as_secs() + 1;
-                return Err(AppError::LimitExceeded(format!(
-                    "Slow down. Try again in {wait} s."
-                )));
-            }
-        }
-        map.insert(user_id, now);
-        Ok(())
+        cooldown_wait(&mut map, user_id, Instant::now(), cooldown)
+            .map_err(|wait| AppError::LimitExceeded(format!("Slow down. Try again in {wait} s.")))
     }
 
     /// How many more tracks `chat_id` can take: free queue room, plus one while nothing plays.
@@ -309,5 +320,63 @@ impl AppState {
             parts.push(format!("{secs}s"));
         }
         parts.join(" ")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_chat_gets_two_loading_slots_and_dropping_frees_them() {
+        let jobs = Arc::new(StdMutex::new(HashMap::new()));
+        let first = claim_chat_job(&jobs, 1).expect("slot 1");
+        let _second = claim_chat_job(&jobs, 1).expect("slot 2");
+        assert!(claim_chat_job(&jobs, 1).is_none(), "third song must wait");
+        assert!(
+            claim_chat_job(&jobs, 2).is_some(),
+            "other chats are independent"
+        );
+        drop(first);
+        assert!(
+            claim_chat_job(&jobs, 1).is_some(),
+            "a freed slot can be reused"
+        );
+    }
+
+    #[test]
+    fn finished_jobs_leave_nothing_behind() {
+        let jobs = Arc::new(StdMutex::new(HashMap::new()));
+        let guards: Vec<_> = (0..MAX_JOBS_PER_CHAT)
+            .map(|_| claim_chat_job(&jobs, 7).unwrap())
+            .collect();
+        drop(guards);
+        assert!(jobs.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn cooldown_refuses_a_repeat_and_reports_the_wait() {
+        let cooldown = Duration::from_secs(3);
+        let mut map = HashMap::new();
+        let t0 = Instant::now();
+        assert_eq!(cooldown_wait(&mut map, 1, t0, cooldown), Ok(()));
+        assert_eq!(
+            cooldown_wait(&mut map, 1, t0 + Duration::from_secs(1), cooldown),
+            Err(3)
+        );
+        assert_eq!(cooldown_wait(&mut map, 2, t0, cooldown), Ok(()), "per user");
+        assert_eq!(cooldown_wait(&mut map, 1, t0 + cooldown, cooldown), Ok(()));
+    }
+
+    #[test]
+    fn full_cooldown_map_drops_expired_entries() {
+        let cooldown = Duration::from_secs(3);
+        let t0 = Instant::now();
+        let mut map: HashMap<i64, Instant> = (0..MAX_COOLDOWN_ENTRIES as i64)
+            .map(|id| (id, t0))
+            .collect();
+        let later = t0 + Duration::from_secs(10);
+        assert_eq!(cooldown_wait(&mut map, -1, later, cooldown), Ok(()));
+        assert_eq!(map.len(), 1);
     }
 }
