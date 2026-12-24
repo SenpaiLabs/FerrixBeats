@@ -90,11 +90,56 @@ pub(super) fn append_cookie_args(args: &mut Vec<String>, cookies_path: &Path) {
     }
 }
 
+/// Variables a child process may inherit. Everything else is removed, notably `BOT_TOKEN`,
+/// `API_HASH`, `SESSION_*` and the Mongo URLs: `yt-dlp` and `ffmpeg` parse hostile input and
+/// must not be able to read them if a bug in either is exploited.
+const CHILD_ENV_ALLOWLIST: &[&str] = &[
+    "PATH",
+    "HOME",
+    "LANG",
+    "LC_ALL",
+    "TZ",
+    "TMPDIR",
+    "TEMP",
+    "TMP",
+    "LD_LIBRARY_PATH",
+    "SSL_CERT_FILE",
+    "SSL_CERT_DIR",
+    "REQUESTS_CA_BUNDLE",
+    "CURL_CA_BUNDLE",
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "ALL_PROXY",
+    "NO_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "all_proxy",
+    "no_proxy",
+    // Windows cannot start a process without these.
+    "SystemRoot",
+    "USERPROFILE",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "PATHEXT",
+    "COMSPEC",
+];
+
+/// Start `cmd` with an empty environment plus [`CHILD_ENV_ALLOWLIST`].
+pub(crate) fn scrub_env(cmd: &mut Command) {
+    cmd.env_clear();
+    for key in CHILD_ENV_ALLOWLIST {
+        if let Some(value) = std::env::var_os(key) {
+            cmd.env(key, value);
+        }
+    }
+}
+
 pub(crate) async fn run_command_timeout(
     cmd: &mut Command,
     limit: Duration,
     label: &str,
 ) -> AppResult<std::process::Output> {
+    scrub_env(cmd);
     cmd.kill_on_drop(true);
     let child = cmd.spawn()?;
     timeout(limit, child.wait_with_output())
