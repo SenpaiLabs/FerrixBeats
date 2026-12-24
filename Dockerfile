@@ -43,6 +43,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 
+# Optional: --build-arg FFMPEG_SHA256=<hash> makes install.sh accept only that exact ffmpeg archive.
+ARG FFMPEG_SHA256=
 COPY install.sh /tmp/install.sh
 RUN chmod +x /tmp/install.sh \
     && /tmp/install.sh /usr/local/bin \

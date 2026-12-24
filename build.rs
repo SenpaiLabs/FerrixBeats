@@ -2,11 +2,51 @@
 // SPDX-License-Identifier: MIT
 // https://github.com/senpailabs/FerriXBeats
 
+use sha2::{Digest, Sha256};
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 const NTGCALLS_VERSION: &str = "3.0.7";
+
+/// Largest release zip is about 133 MB (windows); this only stops a runaway download.
+const MAX_ARCHIVE_BYTES: u64 = 512 * 1024 * 1024;
+
+/// SHA-256 of `ntgcalls.<asset>-static_libs.zip` for NTGCALLS_VERSION.
+/// Update this table together with NTGCALLS_VERSION.
+const NTGCALLS_SHA256: [(&str, &str); 6] = [
+    (
+        "linux-x86_64",
+        "8b4b2d1421780f626b231e607134d9bfe752211ea7bbf753b4cd259223727d01",
+    ),
+    (
+        "linux-arm64",
+        "d60d9a6c971b4e18d490a23b69e0a3294fe2b70620657bfecc28dae38883224d",
+    ),
+    (
+        "muslinux-x86_64",
+        "23a881f713cf529c06e0c96da3e1e90990c56a6cf26a827883de78ae02d3a6b5",
+    ),
+    (
+        "muslinux-arm64",
+        "2f055a6bd567d6cb9ceef0c65449619d72c8e91d70ab74514acdc88000f57162",
+    ),
+    (
+        "macos-arm64",
+        "9776715b22f810b13c57a43757ceae562c62779c54e8b683a5d36c0ce52f2140",
+    ),
+    (
+        "windows-x86_64",
+        "f2367a3ab9cbe845608fb701cd854b17255edeadbedafb9cb59353d8721d502e",
+    ),
+];
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
 
 fn platform_asset_name() -> Option<&'static str> {
     let os = env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
@@ -62,9 +102,20 @@ fn resolve_ntgcalls(manifest_dir: &Path, out_dir: &Path) -> (PathBuf, PathBuf) {
             .unwrap_or_else(|e| panic!("failed to download ntgcalls static archive {url}: {e}"))
             .into_body()
             .into_with_config()
-            .limit(u64::MAX)
+            .limit(MAX_ARCHIVE_BYTES)
             .read_to_vec()
             .expect("read ntgcalls release archive");
+        let expected = NTGCALLS_SHA256
+            .iter()
+            .find(|(name, _)| *name == asset)
+            .map(|(_, hash)| *hash)
+            .unwrap_or_else(|| panic!("no pinned SHA-256 for ntgcalls asset {asset}"));
+        let actual = sha256_hex(&bytes);
+        assert!(
+            actual == expected,
+            "ntgcalls archive {url} has SHA-256 {actual}, expected {expected}; \
+             refusing to build with an unverified native library"
+        );
         let mut archive =
             zip::ZipArchive::new(std::io::Cursor::new(bytes)).expect("open ntgcalls zip");
         fs::create_dir_all(&prebuilt_dir).expect("create ntgcalls prebuilt dir");

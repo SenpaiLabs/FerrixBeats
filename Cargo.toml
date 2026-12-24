@@ -30,9 +30,11 @@ sysinfo = "0.40"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "stream", "charset", "http2", "json"] }
 ffmpeg-sidecar = "2.7"
+sha2 = "0.11"
 
 [build-dependencies]
 bindgen = "0.73"
+sha2 = "0.11"
 cc = "1.13"
 cmake = "0.1"
 ureq = "3.6"
