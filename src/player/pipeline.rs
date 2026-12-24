@@ -40,6 +40,17 @@ impl FrameReader for FfmpegProcess {
     }
 }
 
+/// How [`pump_audio_loop`] ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum StreamEnd {
+    /// The file played to its end.
+    Finished,
+    /// An error stopped the stream: the ffmpeg read failed or the call rejected audio.
+    Failed,
+    /// The job was cancelled by skip, stop or seek.
+    Cancelled,
+}
+
 pub struct StreamJob {
     pub chat_id: i64,
     pub generation: u64,
@@ -72,19 +83,22 @@ pub async fn run_stream_job(job: StreamJob) {
         None
     };
 
-    let completed_naturally = pump_audio_loop(&job, &mut audio_proc).await;
+    let end = pump_audio_loop(&job, &mut audio_proc).await;
     let _ = audio_proc.stop().await;
     video_cancel.cancel();
     if let Some(vt) = video_task {
         let _ = vt.await;
     }
 
-    if completed_naturally && !job.cancel.is_cancelled() {
+    // A failed stream must also move the queue on, or the chat stays "playing" in silence.
+    if end != StreamEnd::Cancelled && !job.cancel.is_cancelled() {
         let _ = job.finished_tx.send((job.chat_id, job.generation));
     }
 }
 
-pub(crate) async fn pump_audio_loop<R: FrameReader>(job: &StreamJob, reader: &mut R) -> bool {
+pub(crate) async fn pump_audio_loop<R: FrameReader>(job: &StreamJob, reader: &mut R) -> StreamEnd {
+    // shortcut: Delay keeps frames evenly spaced but never catches up after a stall; try Burst
+    // only after checking how ntgcalls buffers a burst of frames.
     let mut ticker = tokio::time::interval(Duration::from_millis(PCM_FRAME_MS));
     ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut pcm_buf = vec![0u8; PCM_FRAME_BYTES];
@@ -107,7 +121,7 @@ pub(crate) async fn pump_audio_loop<R: FrameReader>(job: &StreamJob, reader: &mu
                 }
                 if let Err(err) = job.call_backend.send_audio(job.chat_id, &pcm_buf) {
                     warn!(chat_id = job.chat_id, error = %err, "send_audio failed; ending stream");
-                    return false;
+                    return StreamEnd::Failed;
                 }
                 frames_sent += 1;
                 if frames_sent.is_multiple_of(FRAMES_PER_SECOND) {
@@ -117,14 +131,14 @@ pub(crate) async fn pump_audio_loop<R: FrameReader>(job: &StreamJob, reader: &mu
                     );
                 }
             }
-            Ok(None) => return true,
+            Ok(None) => return StreamEnd::Finished,
             Err(err) => {
                 warn!(chat_id = job.chat_id, error = %err, "ffmpeg read error");
-                return false;
+                return StreamEnd::Failed;
             }
         }
     }
-    false
+    StreamEnd::Cancelled
 }
 
 async fn next_paced_frame<R: FrameReader>(
