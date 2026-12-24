@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: MIT
 // https://github.com/senpailabs/FerriXBeats
 
+use std::time::Duration;
+
 use mongodb::bson::doc;
 use mongodb::options::{ClientOptions, IndexOptions};
 use mongodb::{Client, Database, IndexModel};
@@ -62,6 +64,11 @@ impl MongoConnections {
 async fn connect_database(uri: &str, fallback_db: &str) -> AppResult<Database> {
     let mut opts = ClientOptions::parse(uri).await?;
     opts.app_name = Some("ferrix-beats".to_string());
+    // Fail in seconds, not the driver default of 30: every command reads the database.
+    // Values already set in the connection string win.
+    opts.server_selection_timeout
+        .get_or_insert(Duration::from_secs(5));
+    opts.connect_timeout.get_or_insert(Duration::from_secs(5));
     let db_name = opts
         .default_database
         .clone()
