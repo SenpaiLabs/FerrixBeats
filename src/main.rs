@@ -22,7 +22,6 @@ use ferrix_beats::media::cookies::{refresh_cookies, COOKIES_FILE};
 use ferrix_beats::monitor::{run_finished_loop, run_lifecycle_monitor};
 use ferrix_beats::player::stop;
 use ferrix_beats::state::AppState;
-use reqwest::Client as HttpClient;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
@@ -155,12 +154,6 @@ async fn prepare_state(
     } = ready;
     let i18n = I18n::load(Path::new("locales"), &cfg.default_lang)?;
     clean_downloads_dir(&cfg.downloads_dir)?;
-    let http = HttpClient::new();
-    if let Err(err) = refresh_cookies(cfg.cookie_url.as_ref(), &http, Path::new(COOKIES_FILE)).await
-    {
-        warn!(error = %err, "Failed to download cookies file from COOKIE_URL");
-    }
-
     info!(
         locales = i18n.available_languages().len(),
         owner_id = cfg.owner_id,
@@ -195,6 +188,15 @@ async fn prepare_state(
         tracker,
         shutdown.clone(),
     );
+    if let Err(err) = refresh_cookies(
+        state.config.cookie_url.as_ref(),
+        &state.http,
+        Path::new(COOKIES_FILE),
+    )
+    .await
+    {
+        warn!(error = %err, "Failed to download cookies file from COOKIE_URL");
+    }
 
     Ok((state, connected, finished_rx, shutdown))
 }

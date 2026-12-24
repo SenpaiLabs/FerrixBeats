@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use image::imageops::FilterType;
 use image::{DynamicImage, ImageFormat, Rgba, RgbaImage};
 use reqwest::Client as HttpClient;
-use tracing::warn;
+use tracing::{debug, warn};
 use url::Url;
 
 use crate::config::MediaSource;
@@ -22,6 +22,8 @@ const MAX_REMOTE_IMAGE_BYTES: usize = 10 * 1024 * 1024;
 const MAX_CACHED_REMOTE_IMAGES: usize = 16;
 const NEGATIVE_IMAGE_TTL: Duration = Duration::from_secs(300);
 const UI_IMAGE_TIMEOUT: Duration = Duration::from_secs(8);
+/// Track art delays the "Now playing" message, so it gets less time than the cached UI images.
+const TRACK_ART_TIMEOUT: Duration = Duration::from_secs(3);
 
 pub(crate) enum CachedRemoteImage {
     Hit(Vec<u8>),
@@ -169,10 +171,22 @@ pub async fn generate_thumbnail_png(
     video_id: &str,
 ) -> AppResult<PathBuf> {
     let mut fetched = match thumb_url {
-        Some(url) => tokio::time::timeout(UI_IMAGE_TIMEOUT, fetch_image_bytes(http, url))
-            .await
-            .ok()
-            .and_then(Result::ok),
+        Some(url) => {
+            match tokio::time::timeout(TRACK_ART_TIMEOUT, fetch_image_bytes(http, url)).await {
+                Ok(Ok(bytes)) => Some(bytes),
+                Ok(Err(reason)) => {
+                    debug!(url = url.split('?').next().unwrap_or(url), reason = %reason, "Track art failed; using fallback");
+                    None
+                }
+                Err(_) => {
+                    debug!(
+                        url = url.split('?').next().unwrap_or(url),
+                        "Track art timed out; using fallback"
+                    );
+                    None
+                }
+            }
+        }
         None => None,
     };
     if fetched.is_none() {

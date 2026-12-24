@@ -9,7 +9,6 @@ use anyhow::Context;
 use grammers_client::{Client, SignInError};
 use grammers_session::storages::MemorySession;
 use grammers_session::SessionData;
-use reqwest::Client as HttpClient;
 use tokio_util::task::TaskTracker;
 use tracing::warn;
 
@@ -22,6 +21,7 @@ use crate::config::Config;
 use crate::contracts::ChatResponder;
 use crate::db::client::MongoConnections;
 use crate::error::AppError;
+use crate::media::files::build_http_client;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum CliMode {
@@ -69,7 +69,7 @@ pub async fn preflight_and_connect(
         warn!("{w}");
     }
 
-    let http = HttpClient::new();
+    let http = build_http_client();
     let bins = check_media_binaries(&cfg, &http, &mut report).await;
     let mongo = check_mongo(&cfg, &mut report).await;
     let connected = check_telegram(&cfg, tracker, &mut report).await;

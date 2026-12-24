@@ -4,6 +4,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 use sysinfo::Disks;
 
@@ -96,17 +97,28 @@ pub(crate) fn write_private_file(path: &Path, bytes: &[u8]) -> AppResult<()> {
     Ok(())
 }
 
-/// Insert into a bounded map, clearing it when full before adding a new key.
-pub(crate) fn bounded_insert<K: Eq + std::hash::Hash, V>(
+/// Insert into a bounded map. When it is full, one arbitrary entry makes room; wiping the whole
+/// map would make every caller look everything up again at the same moment.
+pub(crate) fn bounded_insert<K: Eq + std::hash::Hash + Clone, V>(
     map: &mut std::collections::HashMap<K, V>,
     max: usize,
     key: K,
     val: V,
 ) {
     if map.len() >= max && !map.contains_key(&key) {
-        map.clear();
+        if let Some(victim) = map.keys().next().cloned() {
+            map.remove(&victim);
+        }
     }
     map.insert(key, val);
+}
+
+/// The bot's HTTP client: no request may wait longer than 10 s to connect.
+pub fn build_http_client() -> reqwest::Client {
+    reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(10))
+        .build()
+        .unwrap_or_default()
 }
 
 /// Read an HTTP body capped at `max_bytes`.

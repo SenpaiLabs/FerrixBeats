@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+use futures_util::stream::{self, StreamExt};
 use tokio::sync::{mpsc, Mutex};
 use tracing::{debug, info, warn};
 
@@ -14,6 +15,9 @@ use crate::bot::commands::controls::maybe_autoplay_next;
 use crate::bot::reply::send_localized_reply;
 use crate::player::{on_track_finished_detail, stop, AdvanceOutcome, Player, PlayerDeps};
 use crate::state::AppState;
+
+/// Chats checked at the same time in one lifecycle tick (each check may call Telegram).
+const TICK_CONCURRENCY: usize = 8;
 
 type ChatFinishLocks = Arc<Mutex<HashMap<i64, Arc<Mutex<()>>>>>;
 
@@ -77,7 +81,7 @@ pub async fn run_finished_loop(state: AppState, mut rx: mpsc::UnboundedReceiver<
     }
 }
 
-/// Run one pass of `auto_end` (empty VC) and `auto_leave` (idle assistant) across chats.
+/// Run one pass of `auto_end` (empty VC) and `auto_leave` (idle assistant), several chats at a time.
 pub async fn run_lifecycle_tick(state: &AppState) {
     let entries: Vec<(i64, Arc<Mutex<Player>>)> = {
         let map = state.players.read().await;
@@ -86,23 +90,35 @@ pub async fn run_lifecycle_tick(state: &AppState) {
     let deps = state.player_deps();
     let idle_limit = Duration::from_secs(state.config.auto_leave_after_secs);
 
-    for (chat_id, player) in entries {
-        let (is_playing, idle_since) = {
-            let guard = player.lock().await;
-            (guard.is_playing(), guard.idle_since())
-        };
-        if is_playing {
-            if state.config.auto_end {
-                maybe_auto_end(state, chat_id, &player, &deps).await;
-            }
-            continue;
+    stream::iter(entries)
+        .for_each_concurrent(TICK_CONCURRENCY, |(chat_id, player)| {
+            check_chat(state, &deps, idle_limit, chat_id, player)
+        })
+        .await;
+}
+
+async fn check_chat(
+    state: &AppState,
+    deps: &PlayerDeps,
+    idle_limit: Duration,
+    chat_id: i64,
+    player: Arc<Mutex<Player>>,
+) {
+    let (is_playing, idle_since) = {
+        let guard = player.lock().await;
+        (guard.is_playing(), guard.idle_since())
+    };
+    if is_playing {
+        if state.config.auto_end {
+            maybe_auto_end(state, chat_id, &player, deps).await;
         }
-        let Some(since) = idle_since else {
-            continue;
-        };
-        if state.config.auto_leave && since.elapsed() >= idle_limit {
-            maybe_auto_leave(state, chat_id, &player, idle_limit).await;
-        }
+        return;
+    }
+    let Some(since) = idle_since else {
+        return;
+    };
+    if state.config.auto_leave && since.elapsed() >= idle_limit {
+        maybe_auto_leave(state, chat_id, &player, idle_limit).await;
     }
 }
 

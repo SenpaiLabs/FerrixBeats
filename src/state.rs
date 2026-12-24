@@ -17,6 +17,7 @@ use crate::config::Config;
 use crate::contracts::{BotRepo, CallBackend, ChatResponder, StorageChannel};
 use crate::error::{AppError, AppResult};
 use crate::i18n::I18n;
+use crate::media::files::build_http_client;
 use crate::player::state::FileRefCounter;
 use crate::player::{self, Player, PlayerDeps};
 
@@ -108,7 +109,7 @@ impl AppState {
             started_at: Instant::now(),
             players: Arc::new(RwLock::new(HashMap::new())),
             file_refs: Arc::new(FileRefCounter::new()),
-            http: HttpClient::new(),
+            http: build_http_client(),
             ytdlp_bin,
             ffmpeg_bin,
             call_backend,
@@ -267,7 +268,9 @@ impl AppState {
             return false;
         }
         if cache.len() >= MAX_CACHED_KNOWN_TARGETS {
-            cache.clear();
+            if let Some(victim) = cache.iter().next().copied() {
+                cache.remove(&victim);
+            }
         }
         cache.insert(target_id);
         true
