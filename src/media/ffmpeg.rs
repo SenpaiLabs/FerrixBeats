@@ -11,6 +11,7 @@ use tokio::process::{Child, ChildStdout, Command};
 use tokio::time::timeout;
 
 use crate::error::{AppError, AppResult};
+use crate::media::cookies::scrub_env;
 
 pub const PCM_SAMPLE_RATE: u32 = 48_000;
 pub const PCM_CHANNELS: u8 = 2;
@@ -106,6 +107,7 @@ fn spawn_ffmpeg_pipe(
     output_args: &[&str],
 ) -> AppResult<FfmpegProcess> {
     let mut cmd = Command::new(ffmpeg_bin);
+    scrub_env(&mut cmd);
     if seek_secs > 0 {
         cmd.arg("-ss").arg(seek_secs.to_string());
     }

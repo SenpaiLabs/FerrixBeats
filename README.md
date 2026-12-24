@@ -155,7 +155,7 @@ docker compose run --rm -it ferrix-beats ferrix-beats --gen-session   # creates 
 docker compose up -d --build
 ```
 
-The image installs pinned binaries via `install.sh` (`yt-dlp 2026.12.06`, `ffmpeg n8.1`), sets `YTDLP_PATH=/usr/local/bin/yt-dlp` and `FFMPEG_PATH=/usr/local/bin/ffmpeg`, runs as non-root user `ferrix`, and starts `ferrix-beats`.
+The image installs pinned binaries via `install.sh` (yt-dlp pinned by version and SHA-256, `ffmpeg n8.1`), sets `YTDLP_PATH=/usr/local/bin/yt-dlp` and `FFMPEG_PATH=/usr/local/bin/ffmpeg`, runs as non-root user `ferrix`, and starts `ferrix-beats`.
 
 ### Option 2: Build From Source (Linux, macOS, Windows)
 
@@ -183,7 +183,7 @@ cargo run --release --locked -- --check
 cargo run --release --locked
 ```
 
-If `YTDLP_PATH` and `FFMPEG_PATH` are left empty, `ferrix-beats` automatically downloads `yt-dlp` and `ffmpeg` into `./bin` on first run.
+If `YTDLP_PATH` and `FFMPEG_PATH` are left empty, `ferrix-beats` automatically downloads `yt-dlp` (checked against the release's `SHA2-256SUMS`) and `ffmpeg` (not checked; it logs a warning) into `./bin` on first run. For production, use `install.sh` and set both paths.
 
 ## Configuration
 
@@ -237,6 +237,9 @@ All runtime variables are loaded via `dotenvy` in `src/cli.rs` and `src/config/m
 | `duration_limit_secs` | `3600` | Maximum allowed track duration in seconds (`>= 1`). |
 | `queue_limit` | `50` | Maximum waiting tracks per chat (`>= 1`). |
 | `playlist_limit` | `20` | Maximum tracks per saved playlist (`>= 1`). |
+| `user_cooldown_secs` | `3` | Seconds a user must wait between `/play`, `/vplay` and `/playlist` commands (`0` turns it off). |
+| `max_download_mb` | `300` | Largest single download in MB, passed to yt-dlp as `--max-filesize` (`>= 1`). |
+| `min_free_disk_mb` | `1024` | New downloads are refused while the disk has less free space than this (`0` turns the check off). |
 | `auto_leave` | `true` | Have the assistant account leave idle chats. |
 | `auto_leave_after_secs` | `3600` | Idle seconds before `auto_leave` triggers (`>= 1` when `auto_leave = true`). |
 | `auto_end` | `true` | Stop playback after two consecutive empty voice chat checks. |
@@ -316,15 +319,15 @@ Verified directly against `src/bot/commands/mod.rs` and `src/bot/callbacks.rs`:
 
 ### Direct Rust Dependencies (`Cargo.toml`)
 
-- **Runtime:** `tokio` (`=1.54.1`), `tokio-util` (`=0.7.20`), `futures-util` (`=0.3.34`), `grammers-client` / `grammers-session` / `grammers-mtsender` / `grammers-tl-types` (`=0.12.0`), `mongodb` (`=3.10.2`), `serde` (`=1.0.229`), `serde_json` (`=1.0.154`), `tracing` (`=0.1.44`), `tracing-subscriber` (`=0.3.23`), `thiserror` (`=2.0.21`), `anyhow` (`=1.0.105`), `dotenvy` (`=0.15.7`), `toml` (`=1.2.3`), `url` (`=2.5.9`), `base64` (`=0.22.1`), `sysinfo` (`=0.40.5`), `image` (`=0.25.10`, `png`/`jpeg`/`webp`), `reqwest` (`=0.13.5`, `rustls`), `ffmpeg-sidecar` (`=2.7.1`).
-- **Build:** `bindgen` (`=0.73.2`), `cc` (`=1.13.0`), `cmake` (`=0.1.58`), `ureq` (`=3.6.0`), `zip` (`=9.9.0`, `deflate`).
+- **Runtime:** `tokio` (`1.54`), `tokio-util` (`0.7`), `futures-util` (`0.3`), `grammers-client` / `grammers-session` / `grammers-mtsender` / `grammers-tl-types` (`0.12`), `mongodb` (`3.10`), `serde` (`1.0`), `serde_json` (`1.0`), `tracing` (`0.1`), `tracing-subscriber` (`0.3`), `thiserror` (`2.0`), `anyhow` (`1.0`), `dotenvy` (`0.15`), `toml` (`1.2`), `url` (`2.5`), `base64` (`0.22`), `sysinfo` (`0.40`), `image` (`0.25`, `png`/`jpeg`/`webp`), `reqwest` (`0.13`, `rustls`), `ffmpeg-sidecar` (`2.7`), `sha2` (`0.11`).
+- **Build:** `bindgen` (`0.73`), `cc` (`1.13`), `cmake` (`0.1`), `sha2` (`0.11`), `ureq` (`3.6`), `zip` (`9.9`, `deflate`). Versions are caret ranges; `Cargo.lock` holds the exact versions, so builds stay reproducible and `cargo update` can pick up security fixes.
 - **Dev:** `tokio` (`test-util`).
 
 ### External / Native Dependencies
 
-- [`ntgcalls`](https://github.com/pytgcalls/ntgcalls) `v3.0.7` (static C++ library; submodule under `cpp/ntgcalls/`).
-- [`yt-dlp`](https://github.com/yt-dlp/yt-dlp) (pinned to `2026.12.06` in `install.sh`).
-- [`ffmpeg`](https://github.com/BtbN/FFmpeg-Builds) (pinned to `n8.1` in `install.sh`).
+- [`ntgcalls`](https://github.com/pytgcalls/ntgcalls) `v3.0.7` (static C++ library; submodule under `cpp/ntgcalls/`). When `build.rs` downloads the prebuilt archive, it checks the SHA-256 listed in `build.rs` before extracting it.
+- [`yt-dlp`](https://github.com/yt-dlp/yt-dlp) (pinned to a version and a SHA-256 in `install.sh`; `scripts/bump-ytdlp.sh` updates both).
+- [`ffmpeg`](https://github.com/BtbN/FFmpeg-Builds) (`n8.1` in `install.sh`). The BtbN `latest` tag is rolling, so `install.sh` checks the download against the release's own `checksums.sha256`. For production, review the archive once and pass its hash: `FFMPEG_SHA256=<hash> ./install.sh` (Docker: `--build-arg FFMPEG_SHA256=<hash>`).
 - MongoDB (Atlas or self-hosted).
 
 ## Deployment

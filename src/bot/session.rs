@@ -194,3 +194,52 @@ fn parse_pyrogram_bytes(bytes: &[u8]) -> AppResult<SessionData> {
     opt.auth_key = Some(auth_key);
     Ok(data)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn encoded_session_round_trips() {
+        let data = SessionData {
+            home_dc: 4,
+            ..SessionData::default()
+        };
+        let parsed = parse_session_string(&encode_session_string(&data).unwrap()).unwrap();
+        assert_eq!(parsed.home_dc, 4);
+        assert_eq!(parsed.dc_options.len(), data.dc_options.len());
+    }
+
+    #[test]
+    fn telethon_string_sets_dc_address_and_key() {
+        let mut bytes = vec![2, 149, 154, 167, 51, 0x01, 0xBB];
+        bytes.extend([7u8; 256]);
+        let raw = format!("1{}", URL_SAFE.encode(&bytes));
+        let parsed = parse_session_string(&raw).unwrap();
+        assert_eq!(parsed.home_dc, 2);
+        let opt = &parsed.dc_options[&2];
+        assert_eq!(opt.auth_key, Some([7u8; 256]));
+        assert_eq!(
+            opt.ipv4,
+            SocketAddrV4::new(Ipv4Addr::new(149, 154, 167, 51), 443)
+        );
+    }
+
+    #[test]
+    fn pyrogram_v2_string_sets_dc_and_key() {
+        let mut bytes = vec![3u8, 0, 0, 0, 1, 0];
+        bytes.extend([9u8; 256]);
+        bytes.extend([0u8; 9]);
+        assert_eq!(bytes.len(), 271);
+        let parsed = parse_session_string(&URL_SAFE_NO_PAD.encode(&bytes)).unwrap();
+        assert_eq!(parsed.home_dc, 3);
+        assert_eq!(parsed.dc_options[&3].auth_key, Some([9u8; 256]));
+    }
+
+    #[test]
+    fn junk_sessions_are_rejected() {
+        for raw in ["", "   ", "!!!", "AAAA", "{not json"] {
+            assert!(parse_session_string(raw).is_err(), "{raw:?}");
+        }
+    }
+}

@@ -113,6 +113,9 @@ pub(super) async fn reply_user_id_change(
 
 /// Route a parsed slash command to its handler.
 pub async fn execute(cmd: CommandArgs<'_>) -> AppResult<()> {
+    if matches!(cmd.name, "play" | "vplay" | "playlist") {
+        cmd.state.check_cooldown(cmd.caller.user_id)?;
+    }
     match cmd.name {
         "ping" => info::handle_ping(cmd).await,
         "start" | "help" => info::handle_start(cmd).await,

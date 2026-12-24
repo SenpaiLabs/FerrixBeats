@@ -7,12 +7,14 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
-  packages: write
+  contents: read
 
 jobs:
   docker:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -34,6 +36,8 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
 
   binaries:
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       matrix:

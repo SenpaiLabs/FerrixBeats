@@ -17,6 +17,7 @@ use crate::media::cookies::COOKIES_FILE;
 use crate::media::files::{format_duration, validate_duration, TempFileGuard};
 use crate::media::thumbnail::generate_thumbnail_png;
 use crate::media::ytdlp;
+use crate::media::ytdlp::DownloadLimits;
 use crate::player::{self, play_or_enqueue, PlayOutcome};
 use crate::state::AppState;
 use crate::ui::{player_controls, InlineBtn};
@@ -35,6 +36,14 @@ pub async fn handle(mut cmd: CommandArgs<'_>) -> AppResult<()> {
         cleanup_replied(cmd.replied_media.as_ref()).await;
         return cmd.reply("video_disabled", &[]).await;
     }
+
+    let _job = match cmd.state.begin_chat_job(cmd.caller.chat_id) {
+        Ok(guard) => guard,
+        Err(err) => {
+            cleanup_replied(cmd.replied_media.as_ref()).await;
+            return Err(err);
+        }
+    };
 
     if let Some(replied) = cmd.replied_media.take() {
         return handle_replied_track(&cmd, replied).await;
@@ -288,6 +297,13 @@ async fn play_candidate_internal(
     playlist_guard: Option<(u64, &CancellationToken)>,
 ) -> AppResult<()> {
     validate_duration(candidate.duration_secs, state.config.duration_limit_secs)?;
+    // Check before downloading: a full queue would throw the finished file away.
+    if state.queue_slots_left(caller.chat_id).await == 0 {
+        return Err(AppError::LimitExceeded(format!(
+            "Queue is full (limit {} tracks).",
+            state.config.queue_limit
+        )));
+    }
     let fetch_fut = resolve_or_cache_media(
         state.repo.as_ref(),
         state.storage_channel.as_deref(),
@@ -299,6 +315,7 @@ async fn play_candidate_internal(
         &candidate,
         is_video,
         Some(state.ytdlp_semaphore.as_ref()),
+        DownloadLimits::from_config(&state.config),
     );
     let local_path = match playlist_guard {
         Some((_, cancel)) => {

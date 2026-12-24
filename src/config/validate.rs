@@ -16,6 +16,9 @@ struct RawTomlConfig {
     duration_limit_secs: u64,
     queue_limit: usize,
     playlist_limit: usize,
+    user_cooldown_secs: u64,
+    max_download_mb: u64,
+    min_free_disk_mb: u64,
     auto_leave: bool,
     auto_leave_after_secs: u64,
     auto_end: bool,
@@ -38,6 +41,9 @@ impl Default for RawTomlConfig {
             duration_limit_secs: 3600,
             queue_limit: 50,
             playlist_limit: 20,
+            user_cooldown_secs: 3,
+            max_download_mb: 300,
+            min_free_disk_mb: 1024,
             auto_leave: true,
             auto_leave_after_secs: 3600,
             auto_end: true,
@@ -118,6 +124,9 @@ fn assemble_config(env: ValidatedEnv, raw: RawTomlConfig, ui: UiConfig) -> Confi
         duration_limit_secs: raw.duration_limit_secs,
         queue_limit: raw.queue_limit,
         playlist_limit: raw.playlist_limit,
+        user_cooldown_secs: raw.user_cooldown_secs,
+        max_download_mb: raw.max_download_mb,
+        min_free_disk_mb: raw.min_free_disk_mb,
         auto_leave: raw.auto_leave,
         auto_leave_after_secs: raw.auto_leave_after_secs,
         auto_end: raw.auto_end,
@@ -135,6 +144,7 @@ fn validate_toml_limits(raw: &RawTomlConfig, issues: &mut Vec<ConfigIssue>) {
         ("duration_limit_secs", raw.duration_limit_secs),
         ("queue_limit", raw.queue_limit as u64),
         ("playlist_limit", raw.playlist_limit as u64),
+        ("max_download_mb", raw.max_download_mb),
     ] {
         if val == 0 {
             issues.push(issue(
