@@ -10,19 +10,19 @@ set -euo pipefail
 # set FFMPEG_SHA256 to the hash you reviewed and the download must match that exact value.
 
 TARGET_DIR="${1:-/usr/local/bin}"
-YTDLP_VERSION="2026.12.06"
+YTDLP_VERSION="2026.12.12"
 FFMPEG_TAG="n8.1"
 
 ARCH="$(uname -m)"
 case "$ARCH" in
   x86_64|amd64)
     YTDLP_ASSET="yt-dlp_linux"
-    YTDLP_SHA256="babeaad74de6d6457ea026b3934fff8de57e0d65a353d93895957af07c427046"
+    YTDLP_SHA256="57fb976d662123be366065e364f0f4a8924007c2988c7b1ca3b309201333cc7a"
     FFMPEG_ASSET="ffmpeg-n8.1-latest-linux64-gpl-8.1.tar.xz"
     ;;
   aarch64|arm64)
     YTDLP_ASSET="yt-dlp_linux_aarch64"
-    YTDLP_SHA256="08f4e51c5b8ed97db1a9ee4b0a30d4865472223f8ebb8684dc343f726e2cac31"
+    YTDLP_SHA256="13bfe554bc33a4c476a57f95484ddc3003a67d57381002ce2193005b84cbb81a"
     FFMPEG_ASSET="ffmpeg-n8.1-latest-linuxarm64-gpl-8.1.tar.xz"
     ;;
   *)
